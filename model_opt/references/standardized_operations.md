@@ -9,7 +9,7 @@ Profiling 采集、精度对比等操作必须遵循统一的规范，确保每�
 ```
 <project>/
 ├── set_env.sh              # 一键环境启动（主目录）
-├── run_inference.py        # 推理入口（主目录）
+├── run_inference.py        # 推理入口, 所有优化点的实施均需要落实在此文件中（主目录）
 ├── weights/                # 模型权重与配置（不提交）
 ├── scripts/                # 模型相关脚本：精度验证、benchmark、profiling 采集等（提交）
 ├── analysis/               # Phase 2 分析产物：round_{N}/ 子目录存放 Line A/Line B 报告与合并候选清单（提交）

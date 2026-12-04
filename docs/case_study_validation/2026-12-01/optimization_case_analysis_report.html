@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NPU 模型优化案例分析报告</title>
+<script>
+MathJax = {
+  tex: { inlineMath: [['$','$'], ['\\(','\\)']], displayMath: [['$$','$$'], ['\\[','\\]']] },
+  svg: { fontCache: 'global' },
+  startup: { pageReady: () => { return MathJax.startup.defaultPageReady(); } }
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js" async></script>
+<style>
+  :root {
+    --bg: #0f1419;
+    --card-bg: #1a2332;
+    --table-header: #1d2a35;
+    --text: #e7e9ea;
+    --text-muted: #8899a6;
+    --blue-bg: #1a3a5c; --blue-border: #4a9eff;
+    --green-bg: #1a3c1a; --green-border: #4caf50;
+    --orange-bg: #3c2a1a; --orange-border: #ff9800;
+    --red-bg: #3c1a1a; --red-border: #f44336;
+    --purple-bg: #2a1a3c; --purple-border: #9c27b0;
+    --cyan-bg: #1a3c3c; --cyan-border: #00bcd4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.7; padding: 0; max-width: 1060px; margin: 0 auto;
+  }
+  .hero { padding: 48px 32px 32px; border-bottom: 1px solid #2a3a4a; }
+  .hero h1 { font-size: 28px; margin-bottom: 8px; }
+  .hero .subtitle { color: var(--text-muted); font-size: 14px; }
+  .hero .meta { color: var(--text-muted); font-size: 12px; margin-top: 12px; }
+  .content { padding: 24px 32px 64px; }
+  h2 { font-size: 22px; margin-top: 40px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid #2a3a4a; }
+  h3 { font-size: 17px; margin-top: 28px; margin-bottom: 12px; }
+  h4 { font-size: 15px; margin-top: 20px; margin-bottom: 8px; color: var(--text-muted); }
+  p { margin-bottom: 12px; }
+  ul, ol { margin: 0 0 12px 20px; }
+  li { margin-bottom: 4px; }
+  a { color: var(--blue-border); text-decoration: none; }
+  .summary { background: linear-gradient(135deg, #1a2a3c, #1a2332); border-left: 4px solid var(--blue-border); padding: 20px 24px; border-radius: 0 8px 8px 0; margin: 24px 0; }
+  .summary h2 { border: none; margin-top: 0; padding-bottom: 0; }
+  .box { padding: 16px 20px; border-radius: 8px; margin: 16px 0; border: 1px solid; }
+  .box.blue { background: var(--blue-bg); border-color: var(--blue-border); }
+  .box.green { background: var(--green-bg); border-color: var(--green-border); }
+  .box.orange { background: var(--orange-bg); border-color: var(--orange-border); }
+  .box.red { background: var(--red-bg); border-color: var(--red-border); }
+  .box.purple { background: var(--purple-bg); border-color: var(--purple-border); }
+  .box.cyan { background: var(--cyan-bg); border-color: var(--cyan-border); }
+  .box h4 { margin-top: 0; color: var(--text); }
+  .note { background: #1a1a2e; border-left: 3px solid var(--purple-border); padding: 12px 16px; margin: 12px 0; border-radius: 0 6px 6px 0; font-size: 14px; color: var(--text-muted); }
+  .code { background: #0d1117; border: 1px solid #2a3a4a; border-radius: 6px; padding: 14px 16px; margin: 12px 0; font-family: "SF Mono", "Fira Code", Consolas, monospace; font-size: 13px; overflow-x: auto; white-space: pre; color: #c9d1d9; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 14px; }
+  th { background: var(--table-header); text-align: left; padding: 10px 12px; font-weight: 600; border: 1px solid #2a3a4a; }
+  td { padding: 8px 12px; border: 1px solid #2a3a4a; vertical-align: top; }
+  tr:nth-child(even) td { background: rgba(26, 35, 50, 0.5); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; margin: 0 2px; }
+  .badge.green { background: var(--green-bg); color: var(--green-border); border: 1px solid var(--green-border); }
+  .badge.orange { background: var(--orange-bg); color: var(--orange-border); border: 1px solid var(--orange-border); }
+  .badge.red { background: var(--red-bg); color: var(--red-border); border: 1px solid var(--red-border); }
+  .badge.blue { background: var(--blue-bg); color: var(--blue-border); border: 1px solid var(--blue-border); }
+  .badge.purple { background: var(--purple-bg); color: var(--purple-border); border: 1px solid var(--purple-border); }
+  .badge.cyan { background: var(--cyan-bg); color: var(--cyan-border); border: 1px solid var(--cyan-border); }
+  details { background: var(--card-bg); border: 1px solid #2a3a4a; border-radius: 8px; padding: 0; margin: 12px 0; }
+  details summary { cursor: pointer; padding: 12px 16px; font-weight: 600; font-size: 14px; user-select: none; }
+  details summary:hover { background: rgba(74, 158, 255, 0.05); }
+  details[open] summary { border-bottom: 1px solid #2a3a4a; }
+  details > div, details > p, details > ul, details > table { padding: 12px 16px; }
+  mjx-container { color: var(--text) !important; }
+  mjx-container[display="true"] { margin: 12px 0 !important; overflow-x: auto; }
+  hr { border: none; border-top: 1px solid #2a3a4a; margin: 32px 0; }
+  .footer { padding: 24px 32px; border-top: 1px solid #2a3a4a; color: var(--text-muted); font-size: 12px; text-align: center; }
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+  .stat-card { background: var(--card-bg); border: 1px solid #2a3a4a; border-radius: 8px; padding: 16px; text-align: center; }
+  .stat-card .num { font-size: 28px; font-weight: 700; color: var(--blue-border); }
+  .stat-card .label { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <h1>NPU 模型优化案例深度分析报告</h1>
+  <div class="subtitle">从14个模型的优化实践中提取问题分类、分析链路共性与形式化建模可行性</div>
+  <div class="meta">生成日期: 2026-11-28 | 数据来源: analysis_evidence_db_20261110 / bh_four_models / four_models_analysis_evidence-cjy | 覆盖: 14个模型, 4轮/模型, ~150个优化点</div>
+</div>
+
+<div class="content">
+
+<!-- EXECUTIVE SUMMARY -->
+<div class="summary">
+  <h2>执行摘要</h2>
+  <ul>
+    <li><strong>优化问题归类:</strong> 14个模型共175个优化尝试归为4簇11类问题: 簇I计算内容(P3冗余计算+P10实现缺陷+P11推理时反向传播)、簇II执行资源错配(P2 AI_CPU回退+P4内存布局搬运)、簇III执行组织开销(P1碎片化调度+P8框架运行时+P9前后处理+P5流水线+P7并行通信)、簇IV必要计算效率(P6精度/算子/算法)。分类由六层计算要素模型自顶向下推导并经案例验证。</li>
+    <li><strong>分析链路共性:</strong> 所有案例遵循统一的双线(Line A源码 + Line B Profiling)交叉验证范式: L0/L1交叉验证定性 → 算子计数-源码结构桥接定位 → 反事实收益上限排序 → 方案提出与AB验证。核心推理模式可归纳为5条可复用的分析规则。</li>
+    <li><strong>形式化推理:</strong> 推理流程的前半段(瓶颈定性 + 信号-源码桥接)具备形式化条件; 后半段(方案设计)目前依赖领域知识库匹配，可通过"问题pattern → 解决方案模板"的知识图谱实现半形式化。已识别5类可建模的共性优化pattern，并给出具体建模路径与数学模型。</li>
+  </ul>
+</div>
+
+<!-- STAT CARDS -->
+<div class="stat-grid">
+  <div class="stat-card"><div class="num">14</div><div class="label">模型</div></div>
+  <div class="stat-card"><div class="num">175</div><div class="label">优化尝试</div></div>
+  <div class="stat-card"><div class="num">105</div><div class="label">采纳 (accepted)</div></div>
+  <div class="stat-card"><div class="num">1.18x–11.52x</div><div class="label">加速比范围</div></div>
+</div>
+
+<!-- ===== SECTION 1: 数据集全景 ===== -->
+<h2>1. 数据集全景</h2>
+
+<h3>1.1 模型覆盖</h3>
+<p>本次分析覆盖3个数据源共14个模型，涵盖LLM文本生成、语音识别、视觉多模态、具身智能、科学计算、目标检测、天气预报、分子动力学、OCR、蛋白质结构预测等领域。</p>
+
+<table>
+<tr><th>模型</th><th>领域</th><th>参数</th><th>基线(ms)</th><th>末态(ms)</th><th>加速比</th><th>优化点</th><th>采纳/拒绝</th></tr>
+<tr><td>SAM3 Image</td><td>开放词汇图像分割</td><td>~860M</td><td>1764.89</td><td>153.24</td><td><strong>11.52x</strong></td><td>16</td><td>12/4</td></tr>
+<tr><td>WeatherNext</td><td>天气预报(FGN)</td><td>59M</td><td>368.4</td><td>52.6</td><td><strong>7.00x</strong></td><td>8</td><td>4/3</td></tr>
+<tr><td>DeepSeek-R1-1.5B</td><td>LLM文本生成</td><td>1.5B</td><td>6855.13</td><td>1599.03</td><td><strong>4.29x</strong></td><td>10</td><td>5/5</td></tr>
+<tr><td>YOLO11-L (bs8)</td><td>目标检测</td><td>25.3M</td><td>79.6</td><td>31.41</td><td><strong>2.53x</strong></td><td>15</td><td>8/6</td></tr>
+<tr><td>SE(3)-Transformer</td><td>分子图量子化学</td><td>1.9M</td><td>106.18</td><td>42.65</td><td><strong>2.49x</strong></td><td>12</td><td>12/0</td></tr>
+<tr><td>Distil-Whisper</td><td>语音识别ASR</td><td>756M</td><td>76.63</td><td>31.62</td><td><strong>2.42x</strong></td><td>11</td><td>3/8</td></tr>
+<tr><td>CLIP ViT-B/32</td><td>视觉-语言多模态</td><td>151M</td><td>17.64</td><td>7.37</td><td><strong>2.39x</strong></td><td>5</td><td>4/1</td></tr>
+<tr><td>SmolVLA(LeRobot)</td><td>具身智能VLA</td><td>450M</td><td>256.43</td><td>109.3</td><td><strong>2.35x</strong></td><td>11</td><td>4/7</td></tr>
+<tr><td>YOLO11-L (bs1)</td><td>目标检测</td><td>25.3M</td><td>17.901</td><td>8.024</td><td><strong>2.23x</strong></td><td>15</td><td>8/6</td></tr>
+<tr><td>PP-OCRv5 det</td><td>OCR文本检测</td><td>86M</td><td>40.48</td><td>22.72</td><td><strong>1.78x</strong></td><td>13</td><td>9/4</td></tr>
+<tr><td>SAM3 Video</td><td>视频目标分割</td><td>~860M</td><td>2048.97</td><td>1176.35</td><td><strong>1.74x</strong></td><td>17</td><td>13/4</td></tr>
+<tr><td>AlphaFold3</td><td>蛋白质结构预测</td><td>~500M</td><td>1282215</td><td>837607</td><td><strong>1.53x</strong></td><td>22</td><td>18/3</td></tr>
+<tr><td>Qwen2.5-Omni-7B</td><td>全模态LLM</td><td>7.7B</td><td>1080.08</td><td>744.05</td><td><strong>1.45x</strong></td><td>10</td><td>5/5</td></tr>
+<tr><td>Mistral-7B</td><td>LLM文本生成</td><td>7.25B</td><td>1091.03</td><td>811.6</td><td><strong>1.34x</strong></td><td>14</td><td>5/9</td></tr>
+<tr><td>MACE-MP</td><td>分子动力学</td><td>9.06M</td><td>30.49</td><td>25.91</td><td><strong>1.18x</strong></td><td>11</td><td>3/3</td></tr>
+</table>
+
+<div class="note"><strong>观察:</strong> 加速比与"优化空间类型"高度相关而非模型大小。SAM3 Image 的 11.52x 来自单一AI_CPU回退消除(RoPE complex64)；而7B级LLM的加速比较低(1.34x-1.45x)，因为其时间主要由MatMul本质计算主导(69-80%)，非计算浪费的削减空间有限。</div>
+
+<!-- ===== SECTION 1.5: 计算要素分析 ===== -->
+<h2>2. 计算要素分析: 从第一性原理推导问题空间</h2>
+
+<div class="box blue">
+<h4>方法论</h4>
+<p>在从案例中归纳问题类别之前，先从<strong>模型推理计算过程本身包含的要素</strong>出发，分析每个要素的"理想状态"与"异常状态"。异常状态即为性能问题的根源。这种自顶向下的推导可以检验归纳所得分类的完备性——如果某个要素的异常未被任何类别覆盖，就说明分类存在缺口。</p>
+</div>
+
+<h3>2.1 模型推理的六层要素模型</h3>
+
+<p>一次模型推理(在Host CPU + NPU加速器上)可以分解为六层要素，从最内层的数学语义到最外层的系统集成:</p>
+
+<table>
+<tr><th>层次</th><th>要素</th><th>核心问题</th><th>理想状态</th></tr>
+<tr>
+  <td><strong>L1 计算语义层</strong></td>
+  <td>必要计算集合、精度需求、计算范式(前向/前向+反向)</td>
+  <td>"算什么"</td>
+  <td>仅执行对输出有贡献的最小计算集，精度恰好满足需求</td>
+</tr>
+<tr>
+  <td><strong>L2 算子-硬件映射层</strong></td>
+  <td>算子实现选择、执行单元分配、融合算子语义适配</td>
+  <td>"谁来算"</td>
+  <td>每个算子在最高效的执行单元上、以最优实现执行</td>
+</tr>
+<tr>
+  <td><strong>L3 数据与内存层</strong></td>
+  <td>数据位置(Host/HBM)、格式(layout/dtype/连续性)、生命周期(分配/复用/释放)、移动(H2D/D2H/片内)</td>
+  <td>"数据怎么流"</td>
+  <td>数据始终以正确格式驻留在消费者附近，零冗余搬运</td>
+</tr>
+<tr>
+  <td><strong>L4 调度与执行层</strong></td>
+  <td>算子粒度(kernel大小分布)、执行时序(串行/并行/流水)、同步点、通信策略</td>
+  <td>"怎么排布"</td>
+  <td>设备持续满载，零等待气泡，通信与计算完全重叠</td>
+</tr>
+<tr>
+  <td><strong>L5 运行时与框架层</strong></td>
+  <td>Python解释器、autograd簿记、generate循环调度、GC、内存分配器、编译器能力</td>
+  <td>"软件栈的税"</td>
+  <td>框架开销为零——所有时间都用在设备侧计算上</td>
+</tr>
+<tr>
+  <td><strong>L6 应用集成层</strong></td>
+  <td>输入通路(加载/解码/预处理)、输出通路(后处理/NMS/序列化)、部署约束(checkpoint兼容/动态shape)</td>
+  <td>"端到端的胶水"</td>
+  <td>输入输出通路与模型计算完全重叠，零部署限制</td>
+</tr>
+</table>
+
+<h3>2.2 各层要素的异常模式推导</h3>
+
+<p>对每一层，系统枚举"偏离理想状态"的异常模式——即性能问题的根源:</p>
+
+<h4>L1 计算语义层: "算了不该算的 / 算的方式不对"</h4>
+<table>
+<tr><th>异常模式</th><th>含义</th><th>案例验证</th></tr>
+<tr>
+  <td><strong>L1-a 冗余计算</strong></td>
+  <td>执行了对输出无贡献的计算: 循环不变量重算、无消费者调用、eval模式死分支</td>
+  <td>Whisper suppress掩码(+44.7ms), SAM3 roi_align空框(+14ms), AlphaFold TriMul全1 mask(+10s), 5模型循环不变量外提</td>
+</tr>
+<tr>
+  <td><strong>L1-b 可合并计算</strong></td>
+  <td>多个独立调用可合并为一次: Q/K/V独立投影 → QKV合并</td>
+  <td>Mistral QKV+GateUp(+62ms), CLIP QKV(+5.8ms)</td>
+</tr>
+<tr>
+  <td><strong>L1-c 实现缺陷</strong></td>
+  <td>代码行为违背设计意图——Bug导致的性能退化</td>
+  <td>AlphaFold Transition分块公式bug(chunk_rows=1, 552K GLU调用)</td>
+</tr>
+<tr>
+  <td><strong>L1-d 精度过剩</strong></td>
+  <td>使用高于必要的精度格式(fp32可降bf16/fp16)</td>
+  <td>AlphaFold bf16(+170s=38%), WeatherNext fp16(+49.6ms)</td>
+</tr>
+<tr>
+  <td><strong>L1-e 计算范式约束</strong></td>
+  <td>推理语义要求反向传播(如物理模型力计算)——backward继承前向所有低效但无法独立优化</td>
+  <td>MACE backward=14.9ms(59%), "结构性——当前栈无方案"</td>
+</tr>
+<tr>
+  <td><strong>L1-f 算法/算子形式次优</strong></td>
+  <td>存在数学等价但硬件更高效的算子形式(代数简化、融合注意力)</td>
+  <td>WeatherNext npu_fusion_attention(+172ms), SE3 LinearSE3布局重排(+8.8ms), AlphaFold addcmul折叠(+2.9ms)</td>
+</tr>
+</table>
+
+<h4>L2 算子-硬件映射层: "算对了但放错了地方"</h4>
+<table>
+<tr><th>异常模式</th><th>含义</th><th>案例验证</th></tr>
+<tr>
+  <td><strong>L2-a 执行单元错配(AI_CPU回退)</strong></td>
+  <td>算子或dtype无AI Core实现，静默回退AI_CPU(100-500x慢)</td>
+  <td>SAM3 complex64 RoPE(92% Computing), Whisper isin→Unique(60%), SE3 ViewCopy(33%)</td>
+</tr>
+<tr>
+  <td><strong>L2-b 融合算子语义陷阱</strong></td>
+  <td>融合算子存在但参数语义与数学推导假设不一致</td>
+  <td>AlphaFold FA scale ≠ q预乘(死路#16, CANN FA对含bias logits整体缩放); DeepSeek FA2引入BNSD→BSH Transpose</td>
+</tr>
+<tr>
+  <td><strong>L2-c 融合算子效率反转</strong></td>
+  <td>融合算子在特定shape下tiling效率低于朴素实现</td>
+  <td>Mistral npu_swiglu decode [1,28672](−63.7ms); Qwen npu_add_rms_norm返回额外张量</td>
+</tr>
+</table>
+
+<h4>L3 数据与内存层: "数据不在对的地方 / 格式不对 / 搬运太多"</h4>
+<table>
+<tr><th>异常模式</th><th>含义</th><th>案例验证</th></tr>
+<tr>
+  <td><strong>L3-a 动态分配抖动</strong></td>
+  <td>高频alloc/dealloc或in-place cat导致碎片与overhead</td>
+  <td>DeepSeek KV cache 56次cat/步(+3067ms), DeepSeek expandable_segments(+81ms)</td>
+</tr>
+<tr>
+  <td><strong>L3-b 布局/格式转换</strong></td>
+  <td>每次算子调用触发布局转换(TransData NCHW↔NC1HWC0)</td>
+  <td>YOLO TransData 530次/4.4ms(41.8%), Paddle TransData(42%), SAM3 rope stride contiguous(+53ms)</td>
+</tr>
+<tr>
+  <td><strong>L3-c 冗余H2D/D2H传输</strong></td>
+  <td>权重未驻留、参数反复传输、空输入仍触发D2H</td>
+  <td>Paddle zero-bias H2D(+12.4ms), SAM3 roi_align 5.3MB D2H</td>
+</tr>
+<tr>
+  <td><strong>L3-d 同步阻塞暴露搬运</strong></td>
+  <td>.item()/.cpu()触发host-device同步，将本可隐藏的传输暴露到关键路径</td>
+  <td>SAM3 Image .item()(40ms), SAM3 Video 27 D2H同步点(536ms反事实)</td>
+</tr>
+<tr>
+  <td><strong>L3-e 内存容量/TLB压力</strong></td>
+  <td>大常驻缓存占用HBM导致TLB pressure间接减速计算</td>
+  <td>AlphaFold模板4.1GB缓存使Pairformer减速12%(rejected)</td>
+</tr>
+<tr>
+  <td><strong>L3-f 通信数据量/精度</strong></td>
+  <td>多卡通信中传输量或传输精度高于必要</td>
+  <td>AlphaFold 全尺寸AR→RS(通信减半, +18.6ms), 传输域bf16(+168s)</td>
+</tr>
+</table>
+
+<h4>L4 调度与执行层: "算子太碎 / 排布有空洞"</h4>
+<table>
+<tr><th>异常模式</th><th>含义</th><th>案例验证</th></tr>
+<tr>
+  <td><strong>L4-a 算子碎片化</strong></td>
+  <td>复合算子被框架分解为大量微小kernel，dispatch开销主导</td>
+  <td>DeepSeek Free 87%(RMSNorm 8算子×56实例), CLIP Free 74%, MACE Free 59%</td>
+</tr>
+<tr>
+  <td><strong>L4-b 流水线气泡</strong></td>
+  <td>可并行的阶段串行执行，或同步点暴露等待</td>
+  <td>SAM3 Video多流重叠(+541ms), AlphaFold同步消除(+68ms)</td>
+</tr>
+<tr>
+  <td><strong>L4-c 并行度不足</strong></td>
+  <td>多样本/多任务可批处理却串行循环</td>
+  <td>AlphaFold 5样本扩散串行→批处理(+39.7s)</td>
+</tr>
+<tr>
+  <td><strong>L4-d 通信原语选择</strong></td>
+  <td>通信原语选择次优(全量AllReduce可用ReduceScatter替代)</td>
+  <td>AlphaFold TriMult AR→RS(+18.6ms)</td>
+</tr>
+<tr>
+  <td><strong>L4-e 迭代误差放大</strong></td>
+  <td>迭代/循环结构(ODE/自回归)对数值误差的累积放大，限制优化空间</td>
+  <td>LeRobot ODE 10步将8.4e-5放大至5.9e-2; WeatherNext随机输入cosine 0.22(chaotic regime)</td>
+</tr>
+</table>
+
+<h4>L5 运行时与框架层: "软件栈收的税"</h4>
+<table>
+<tr><th>异常模式</th><th>含义</th><th>案例验证</th></tr>
+<tr>
+  <td><strong>L5-a 框架调度开销</strong></td>
+  <td>HF generate循环、autograd版本计数器、stopping criteria等Python开销</td>
+  <td>Qwen自定义generate(+91ms), Whisper inference_mode(+0.5ms)</td>
+</tr>
+<tr>
+  <td><strong>L5-b 系统服务干扰</strong></td>
+  <td>GC扫描、profiler注入、_assert_async CPU回退</td>
+  <td>SAM3 Video gc.collect(+165ms), SAM3 Video _assert_async gate(+27ms)</td>
+</tr>
+<tr>
+  <td><strong>L5-c 图优化能力缺失</strong></td>
+  <td>torch.compile/triton/GE/NPUGraph不可用或部分可用</td>
+  <td>14/14模型遇到图编译环境限制; LeRobot FA内部流阻止图捕获</td>
+</tr>
+<tr>
+  <td><strong>L5-d 配置旋钮未优化</strong></td>
+  <td>环境变量/运行时flags处于默认值而非最优值</td>
+  <td>DeepSeek PYTORCH_NPU_ALLOC_CONF expandable_segments(+81ms)</td>
+</tr>
+<tr>
+  <td><strong>L5-e GIL争用</strong></td>
+  <td>Python GIL限制多线程host-side并行dispatch</td>
+  <td>SAM3 Video纯双流0收益→emitter线程; LeRobot串行Euler无重叠空间</td>
+</tr>
+</table>
+
+<h4>L6 应用集成层: "模型之外的端到端通路"</h4>
+<table>
+<tr><th>异常模式</th><th>含义</th><th>案例验证</th></tr>
+<tr>
+  <td><strong>L6-a 输入通路串行</strong></td>
+  <td>帧解码/resize/归一化/tokenize在CPU串行执行</td>
+  <td>SAM3 Video帧加载(+106ms), YOLO双缓冲预解码(+2.6ms), Paddle预处理融合(+2.7ms)</td>
+</tr>
+<tr>
+  <td><strong>L6-b 输出通路阻塞</strong></td>
+  <td>NMS/后处理/结果提取在关键路径串行</td>
+  <td>YOLO NMS CPU回退+8同步(+0.45ms), Paddle FastDBPostProcess(+0.38ms)</td>
+</tr>
+<tr>
+  <td><strong>L6-c 部署约束限制优化</strong></td>
+  <td>checkpoint兼容/动态shape/生产环境配置限制可用的优化手段</td>
+  <td>SE3 state_dict兼容性(权重合并需remap); SE3动态shape编译36个wrapper重编译(18-25s/新shape, "生产化前置=bucketing")</td>
+</tr>
+</table>
+
+<h3>2.3 要素模型 → 问题类别的映射与缺口检验</h3>
+
+<p>将上述24个异常模式映射到此前归纳的P1-P10分类，检验覆盖完备性:</p>
+
+<table>
+<tr><th>异常模式</th><th>映射到的P类别</th><th>覆盖状态</th></tr>
+<tr><td>L1-a 冗余计算</td><td>P3 冗余计算</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L1-b 可合并计算</td><td>P3 冗余计算(子类型)</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L1-c 实现缺陷</td><td>P10 实现缺陷</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L1-d 精度过剩</td><td>P6 计算效率</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L1-e 计算范式约束</td><td>—</td><td><span class="badge red">缺口: 推理时反向传播</span></td></tr>
+<tr><td>L1-f 算子形式次优</td><td>P6 计算效率</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L2-a 执行单元错配</td><td>P2 AI_CPU回退</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L2-b 融合算子语义陷阱</td><td>P2 (需新增子类型)</td><td><span class="badge orange">需细化</span></td></tr>
+<tr><td>L2-c 融合算子效率反转</td><td>P6 / P1 交叉</td><td><span class="badge orange">需标注</span></td></tr>
+<tr><td>L3-a 动态分配</td><td>P4 内存分配</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L3-b 布局转换</td><td>P4 布局搬运</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L3-c 冗余传输</td><td>P4 搬运</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L3-d 同步暴露搬运</td><td>P4 / P5 交叉</td><td><span class="badge green">覆盖</span></td></tr>
+<tr><td>L3-e TLB/容量压力</td><td>P4 (需新增子类型)</td><td><span class="badge orange">需细化</span></td></tr>
+<tr><td>L3-f 通信数据量</td><td>P7 并行通信</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L4-a 碎片化</td><td>P1 碎片化</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L4-b 流水线气泡</td><td>P5 流水线</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L4-c 并行度不足</td><td>P7 并行通信</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L4-d 通信原语</td><td>P7 并行通信</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L4-e 迭代误差放大</td><td>—</td><td><span class="badge red">缺口: 精度约束的结构性放大</span></td></tr>
+<tr><td>L5-a 框架调度</td><td>P8 框架运行时</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L5-b 系统服务</td><td>P8 框架运行时</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L5-c 图优化缺失</td><td>P8 框架运行时</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L5-d 配置旋钮</td><td>P8 框架运行时</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L5-e GIL争用</td><td>P5 / P8 交叉</td><td><span class="badge orange">需标注</span></td></tr>
+<tr><td>L6-a 输入通路</td><td>P9 前后处理</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L6-b 输出通路</td><td>P9 前后处理</td><td><span class="badge green">完全覆盖</span></td></tr>
+<tr><td>L6-c 部署约束</td><td>—</td><td><span class="badge red">缺口: 部署约束</span></td></tr>
+</table>
+
+<h3>2.4 缺口分析</h3>
+
+<p>要素模型揭示了3个明确的覆盖缺口和3个需要细化的交叉地带:</p>
+
+<div class="box red">
+<h4>缺口1: L1-e 推理时反向传播(建议新增P11)</h4>
+<p><strong>问题本质:</strong> 模型的推理语义要求计算梯度(如分子动力学模型的力/应力计算)。backward传播是forward算子链的完整镜像，继承了所有碎片化(P1)和dispatch开销(P8)，但无法独立优化——eager模式下没有backward融合算子，图编译被环境阻断。</p>
+<p><strong>案例证据:</strong> MACE backward=14.9ms(总时间25.2ms的59%)，分析结论: "反向通路 eager 削减候选经深审为0 → 收益上限0(结构性)"，唯一出路是"手写解析力函数"(架构级重写，标记为用户决策项)。</p>
+<p><strong>与现有类别的区别:</strong> 不是P3(梯度是必要计算，非冗余)；不是P1(碎片化在backward里，但根因是计算范式而非dispatch方式)；不是P8(不是框架开销而是计算语义要求autograd)。这是一种<strong>计算范式设定的天花板</strong>，当前栈下无可执行的优化手段。</p>
+</div>
+
+<div class="box red">
+<h4>缺口2: L4-e 迭代结构对精度约束的放大(建议并入P6但显式标注)</h4>
+<p><strong>问题本质:</strong> 迭代/循环计算结构(ODE solver、自回归解码、chaotic dynamical system)会将单步的微小数值差异逐步放大。这不是简单的"精度门禁失败"，而是<strong>模型的计算结构本身限制了哪些数值变换是可行的</strong>。</p>
+<p><strong>案例证据:</strong></p>
+<ul>
+<li>LeRobot: NPUGraph v1 vision tower的fp32级源差(8.4e-5)通过10步ODE denoise放大至5.9e-2，超出门禁——导致v1全链捕获被放弃，只能采用v2(将vision tower排除在图外)。</li>
+<li>WeatherNext: 随机输入下fp16的cosine仅0.22(R1 rejected)——因为天气模型处于混沌动力学区间(chaotic regime)，微小扰动被放大。R4通过保护GNN聚合层(fp32)才通过门禁。</li>
+<li>Mistral: npu_fusion_attention的cosine 0.972722(远低于0.999门禁)——疑因sparse_mode=3与transformers掩码语义的微小不一致被attention softmax放大。</li>
+</ul>
+<p><strong>建模意义:</strong> 形式化推理中，精度降级的可行性判断不能仅看"单次算子误差"，必须评估<strong>误差经过迭代路径后的累积放大因子</strong>。对于ODE/自回归/chaotic模型，放大因子可达1000x+。</p>
+</div>
+
+<div class="box red">
+<h4>缺口3: L6-c 部署约束限制优化空间(建议并入P9或新增子类别)</h4>
+<p><strong>问题本质:</strong> 生产部署的约束条件(checkpoint兼容性、动态shape、warmup预算)限制了哪些优化可以实际使用。与P8(框架层"图编译不可用")不同，这里的约束来自<strong>部署场景与优化方案之间的矛盾</strong>。</p>
+<p><strong>案例证据:</strong></p>
+<ul>
+<li>SE3 state_dict兼容性: 权重合并(RadialProfile merge)需要load-time remap，否则原始checkpoint无法加载。优化方案设计被迫包含兼容层。</li>
+<li>SE3 动态shape: torch.compile在固定shape benchmark上+3.59ms，但生产workload的每个新(N,E)触发18-25s重编译，dynamo cache耗尽后静默回落eager。"生产化前置 = shape bucketing 或编译产物持久化服务"。</li>
+<li>AlphaFold 模板缓存: 4.1GB常驻缓存功能正确且等价性通过，但HBM/TLB压力导致Pairformer减速12%——在fp32+61GB峰值下"任何trunk常驻大缓存不可行"，需bf16化或显存富余后才能重验。</li>
+</ul>
+<p><strong>与现有类别的区别:</strong> 这些约束不直接产生性能问题(P4/P8已覆盖具体问题)，但它们<strong>将某些优化方案从"可实施"变为"不可实施"</strong>——影响的是优化空间的可达性而非模型本身的性能。</p>
+</div>
+
+<div class="box orange">
+<h4>需细化的交叉地带</h4>
+<ul>
+<li><strong>L2-b 融合算子语义陷阱:</strong> 目前隐含在P2(回退)和P6(效率)之间。建议作为P2的显式子类型——区分"无实现"(回退AI_CPU)和"有实现但语义不一致"(FA scale死路)。</li>
+<li><strong>L2-c 融合算子效率反转:</strong> npu_swiglu在小shape下反而更慢。建议在P6中显式标注"融合算子shape依赖性"。</li>
+<li><strong>L5-e GIL争用:</strong> Python GIL限制多线程dispatch。目前散落在P5(流水线)和P8(框架)之间，建议在P5中显式标注为"Python解释器层并行约束"。</li>
+</ul>
+</div>
+
+<h3>2.5 完备性结论</h3>
+
+<div class="box green">
+<h4>完备性检验结果</h4>
+<p>六层要素模型推导出24个异常模式。P1-P10覆盖了其中<strong>21个</strong>(87.5%)。3个缺口中:</p>
+<ul>
+<li><strong>P11(推理时反向传播)</strong>是确定性缺口——MACE 59%的时间属于此类且"当前栈无方案"，代表了一种<strong>计算范式层面的天花板</strong>，需要新增类别。</li>
+<li><strong>迭代误差放大</strong>不是独立问题类别(不直接产生性能开销)，而是P6(精度降级)可行性判断中的一个<strong>结构性约束维度</strong>——但需要在P6中显式建模。</li>
+<li><strong>部署约束</strong>是一个<strong>横切关注点</strong>，限制的是优化方案的可达性而非模型性能本身——建议作为优化流程的前置检查项而非问题类别。</li>
+</ul>
+<p>综合修订后的分类体系应为<strong>4簇11类(P1-P11)</strong>，其中P11归入簇I(计算内容)，同时在P2、P5、P6中增加显式子类型标注。</p>
+</div>
+
+<!-- ===== SECTION 3: 优化问题分类 ===== -->
+<h2>3. 优化问题分类(按问题维度)</h2>
+
+<div class="box blue">
+<h4>分类原则</h4>
+<p>分类视角是<strong>"优化要解决的问题是什么"</strong>，而非"用了什么优化技术"。同一技术(如算子融合)可能解决不同问题(碎片化 vs 冗余计算)；同一问题(如AI_CPU回退)也可能用不同技术(等价替换 vs 数据类型切换)解决。判定依据优先取自可观测证据(profiling信号 + 源码结构)，而非优化动作本身。</p>
+</div>
+
+<h3>3.1 分类方法学与判定流程</h3>
+
+<p>对14个模型共<strong>175个优化点</strong>(accepted 105 / rejected 62 / partial 8)逐一归类。归类的操作定义: 每个优化点先依据其<strong>根因(root_cause)描述与瓶颈证据</strong>确定所解决的问题，再映射到类别；同时命中多类的按主要问题归入主类别，其余记为副类别。判定序列如下:</p>
+
+<div class="code">判定序列(按优先级, 命中即归类):
+Q1  profiling中 core_type=AI_CPU 且时间占比>5%?              → P2  算子-硬件失配回退
+Q2  运行行为与源码设计意图矛盾(公式/开关/分块错误)?           → P10 实现缺陷
+Q3  L0 Free%>50% 且kernel数万级 / 单kernel<20μs占比>90%?      → P1  碎片化与调度开销
+Q4  已知结果仍被重复计算 / 无消费者的调用 / 可预计算?          → P3  冗余计算
+Q5  TransData/Transpose/Cast占比>10% / alloc与cat显性?         → P4  内存、布局与搬运
+Q6  模型span之外的输入/输出通路在关键路径上?                  → P9  前后处理数据通路
+Q7  走框架默认路径(autograd簿记/generate循环/GC/运行时flags)?   → P8  框架与运行时开销
+Q8  串行段间存在可重叠空洞 / 同步点暴露等待?                  → P5  执行组织与流水线
+Q9  多卡/多样本场景, 通信量或并行度未利用?                     → P7  并行与通信策略
+Q10 剩余为必要计算 — 精度格式/实现选择/算法形式可挖?           → P6  计算密集型效率</div>
+
+<div class="note"><strong>判定序列设计逻辑:</strong> Q1/Q2优先——异常类问题(AI_CPU回退、实现缺陷)常主导全部其他信号，必须最先识别；Q3-Q5为结构性浪费；Q6-Q9为组织性开销；Q10兜底——当浪费与组织开销清理完毕后，剩余时间即为必要计算，此时才进入精度/算法层优化。这一顺序与实际多轮优化的轮次演进顺序(见2.14)一致。</div>
+
+<h3>3.2 完整分类框架(4簇11类)</h3>
+
+<table>
+<tr><th>簇</th><th>问题类别</th><th>问题本质</th><th>典型信号</th><th>优化点数</th><th>模型数</th><th>代表案例</th></tr>
+<tr>
+  <td rowspan="3"><strong>簇I</strong><br>计算内容浪费<br><span style="font-size:12px;color:var(--text-muted)">算了不该算的</span></td>
+  <td><span class="badge orange">P3</span> <strong>冗余计算与无效调用</strong></td>
+  <td>循环不变量重复计算、无消费者调用、可合并计算、eval模式死分支</td>
+  <td>源码loop-invariant; 静态数据每步/每帧重建</td>
+  <td><strong>~40</strong></td>
+  <td><strong>13/14</strong></td>
+  <td>Whisper(suppress掩码), SAM3(roi_align空框), AlphaFold(TriMul mask no-op)</td>
+</tr>
+<tr>
+  <td><span class="badge red">P10</span> <strong>实现缺陷</strong></td>
+  <td>公式/开关/分块逻辑错误导致性能异常退化，代码意图与行为不符</td>
+  <td>算子调用次数与源码设计意图矛盾; 分块退化为逐行</td>
+  <td><strong>~1</strong></td>
+  <td><strong>1/14</strong></td>
+  <td>AlphaFold(Transition分块公式bug, 552,847次GLU调用)</td>
+</tr>
+<tr>
+  <td><span class="badge red">P11</span> <strong>推理时反向传播</strong></td>
+  <td>推理语义要求autograd backward(如物理模型力计算)，backward继承前向所有低效但无法独立优化</td>
+  <td>backward占比&gt;30%; compute_forces/stress=True; "结构性无方案"</td>
+  <td><strong>~1</strong></td>
+  <td><strong>1/14</strong></td>
+  <td>MACE(backward=14.9ms, 59%, "当前栈无方案")</td>
+</tr>
+<tr>
+  <td rowspan="2"><strong>簇II</strong><br>执行资源错配<br><span style="font-size:12px;color:var(--text-muted)">放错了执行单元或搬运过多</span></td>
+  <td><span class="badge red">P2</span> <strong>算子-硬件失配与AI_CPU回退</strong></td>
+  <td>特定dtype/算子无AI Core实现，静默回退AI_CPU，单次慢100-500x</td>
+  <td>core_type=AI_CPU; 单算子&gt;10ms; dtype=complex64等</td>
+  <td><strong>~5</strong></td>
+  <td><strong>4/14</strong><br>(+2轻度)</td>
+  <td>SAM3 Image(complex64 RoPE, 92%), Whisper(isin→Unique, 60%)</td>
+</tr>
+<tr>
+  <td><span class="badge blue">P4</span> <strong>内存分配、布局与搬运</strong></td>
+  <td>动态分配抖动、布局/格式转换、H2D/D2H传输开销</td>
+  <td>alloc/cat高频; TransData&gt;20%; H2D阻塞host</td>
+  <td><strong>~22</strong></td>
+  <td><strong>9/14</strong></td>
+  <td>DeepSeek(KV cache cat 56次/步), YOLO(TransData 42%), Paddle(H2D 9.1ms)</td>
+</tr>
+<tr>
+  <td rowspan="5"><strong>簇III</strong><br>执行组织开销<br><span style="font-size:12px;color:var(--text-muted)">围绕计算的组织成本</span></td>
+  <td><span class="badge purple">P1</span> <strong>算子碎片化与Host调度开销</strong></td>
+  <td>大量微小kernel的host dispatch主导延迟，设备空闲</td>
+  <td>Free%&gt;50%; kernel数万级; 单kernel&lt;20μs占比&gt;90%</td>
+  <td><strong>~29</strong></td>
+  <td><strong>9/14</strong></td>
+  <td>DeepSeek(Free 87%), CLIP(Free 74%), LeRobot(Free 65%)</td>
+</tr>
+<tr>
+  <td><span class="badge green">P8</span> <strong>框架与运行时层开销</strong></td>
+  <td>autograd簿记、generate循环调度、GC干扰、运行时配置次优</td>
+  <td>inference_mode可换; gc.collect显性; flags可调</td>
+  <td><strong>~16</strong></td>
+  <td><strong>10/14</strong></td>
+  <td>Qwen(自定义generate loop +91ms), SAM3 Video(gc strip +165ms)</td>
+</tr>
+<tr>
+  <td><span class="badge blue">P9</span> <strong>前后处理与数据通路</strong></td>
+  <td>模型span外的输入解码/预处理与输出NMS/后处理在关键路径串行</td>
+  <td>wall-clock − L0模型span差值大; 帧加载在span外</td>
+  <td><strong>~15</strong></td>
+  <td><strong>6/14</strong></td>
+  <td>YOLO(NMS/预解码), Paddle(前后处理), SAM3 Video(帧加载+106ms)</td>
+</tr>
+<tr>
+  <td><span class="badge green">P5</span> <strong>执行组织与流水线低效</strong></td>
+  <td>可并行的阶段串行执行、同步点暴露等待、流水线气泡</td>
+  <td>段间idle; D2H同步点; 多阶段串行</td>
+  <td><strong>~13</strong></td>
+  <td><strong>6/14</strong></td>
+  <td>SAM3 Video(多流重叠+541ms), AlphaFold(同步消除+68ms)</td>
+</tr>
+<tr>
+  <td><span class="badge purple">P7</span> <strong>并行与通信策略</strong></td>
+  <td>多样本可批处理却串行; 通信原语/通信量/通信精度次优</td>
+  <td>AR/AG占比高; 样本循环; 通信带宽远低于链路峰值</td>
+  <td><strong>~6</strong></td>
+  <td><strong>1/14</strong></td>
+  <td>AlphaFold(5样本批处理+39.7s, 传输域bf16+168s)</td>
+</tr>
+<tr>
+  <td><strong>簇IV</strong><br>必要计算效率<br><span style="font-size:12px;color:var(--text-muted)">必要计算本身低效</span></td>
+  <td><span class="badge cyan">P6</span> <strong>计算密集型算子效率</strong></td>
+  <td>精度格式高于必要、算子实现选择次优、算法形式可强度削减</td>
+  <td>MatMul占Computing&gt;60%; mac正常; fp32主导</td>
+  <td><strong>~28</strong></td>
+  <td><strong>10/14尝试</strong><br>(4/14采纳)</td>
+  <td>AlphaFold(bf16+170s, 38%), WeatherNext(npu_fusion_attention+172ms)</td>
+</tr>
+</table>
+
+<div class="box orange">
+<h4>两个关键结构性发现</h4>
+<ul>
+<li><strong>频率 ≠ 杠杆:</strong> P3(冗余计算)是最高频类别(~40点/13模型)但单点收益小(+0.2ms ~ +52ms)；P2(AI_CPU回退)是低频类别(~5点)但单点收益最大(SAM3 Image单点-1425ms=94.6%贡献)。优化排序必须按"反事实收益上限"而非按类别频率。</li>
+<li><strong>P7的覆盖率是设计约束所致:</strong> 14个案例中仅AlphaFold为多卡(4-die SP)，其余13个明确以单卡为优化目标场景。P7(并行与通信)在多卡场景下预计会成为高优类别——AlphaFold单模型贡献了P7全部6个点且合计收益~216s(占其总收益444.6s的近半)。</li>
+</ul>
+</div>
+
+<h3>3.3 簇I — 计算内容浪费</h3>
+<h4>P3: 冗余计算与无效调用</h4>
+
+<p>出现频率最高的问题类别(~40优化点/13个模型)。本质: 模型代码执行了<strong>对输出无贡献的设备侧计算</strong>——循环不变量被反复执行、空/死路输入仍触发完整路径、可一次完成的计算被多次发起。</p>
+
+<table>
+<tr><th>子类型</th><th>产生机制</th><th>案例(收益)</th></tr>
+<tr>
+  <td><strong>循环不变量重复计算</strong></td>
+  <td>每步/每帧重新计算不随输入变化的值</td>
+  <td>Whisper suppress掩码(+44.7ms); WeatherNext Q-scale(+43ms); LeRobot RoPE频率表272次(+52.4ms); SAM3 Video neck pos-enc(+48ms); Qwen2.5-Omni RoPE cos/sin(+10.9ms); SAM3 Image gen_sineembed(+2.5ms)</td>
+</tr>
+<tr>
+  <td><strong>无消费者的无效调用</strong></td>
+  <td>输入为空或输出无下游消费者，但完整路径仍执行</td>
+  <td>SAM3 Image 空prompt roi_align D2H(+14ms); SAM3 Video 288→video_res插值(+29.5ms); SAM3 Video det_keep=None(+9.5ms); AlphaFold TriMul 全1 mask纯搬运乘(+10s)</td>
+</tr>
+<tr>
+  <td><strong>可合并的独立调用</strong></td>
+  <td>Q/K/V或Gate/Up使用独立Linear/GEMM，可合并为单次调用</td>
+  <td>Mistral QKV合并(+10.5ms)+Gate/Up(+51.4ms); CLIP QKV(+5.8ms); WeatherNext QKV(partial); SE3 RadialProfile层合并(+1.6ms)</td>
+</tr>
+<tr>
+  <td><strong>eval模式死分支</strong></td>
+  <td>推理时dropout/training guard/冗余clamp仍被执行</td>
+  <td>Whisper fp16 clamp+恒等dropout(+1.04ms); SE3 no-op .float()(+1.84ms batch)</td>
+</tr>
+</table>
+
+<div class="note"><strong>与P1区别:</strong> P3关注的是"不该做的计算被做了"(信息层面的浪费)；P1关注的是"该做的计算因dispatch方式而慢"(执行层面的开销)。两者有交叉——循环不变量消除既减少了冗余计算(P3)也减少了dispatch次数(P1)——归入P3是因为根因在源码逻辑而非执行机制。</div>
+
+<h4>P10: 实现缺陷(代码Bug导致的性能退化)</h4>
+
+<p>与P3的关键区别: P3是设计可容忍的冗余(代码按预期工作但效率非最优)；<strong>P10是代码行为违背了设计者原始意图</strong>——分块/开关/公式的实现错误导致性能异常退化。</p>
+
+<div class="box red">
+<h4>案例: AlphaFold Transition 分块公式 Bug</h4>
+<p><strong>现象:</strong> profiling显示Transition模块产生552,847次GLU调用(Line B S2: ~230s, 17.8%)。</p>
+<p><strong>根因:</strong> <code>primitives.py:43</code> 的分块公式 <code>bytes_per_row = row_elems * intermediate_width * esize</code> 将输入行元素数误当中间宽度，高估了128倍。对于4k pair输入: <code>chunk_rows = max(1, 1.2e9 // 2.1e9) = 1</code>，即1001行逐行迭代1001次Python循环，退化为逐行执行。</p>
+<p><strong>修复:</strong> 修正公式后 <code>chunk_rows = 73</code> (14块)，单调用时间 99.2ms→90.8ms，同时消除了1001倍的Python循环开销和由此产生的552,847次碎片化GLU调用。</p>
+<p><strong>闭合证据:</strong> Line B的GLU 552,847次 = 1001行 × (Transition调用次数) 与修正前公式完全互证(Line A LA-001)——"公式 bug 而非设计选择"。</p>
+</div>
+
+<div class="note"><strong>为何单列:</strong> P10之所以从P3中独立，是因为它的<strong>识别逻辑与修复策略完全不同</strong>: P3的识别依赖"源码中存在已知的等价优化路径"，P10的识别依赖"profiling行为与源码<em>设计意图</em>的矛盾"——需要理解开发者原始意图并判断当前行为是否偏离。在自动化工具链设计中，P3可用pattern匹配检测，P10需要语义理解。14个案例中仅发现1例，但该例揭示了此类问题的巨大隐蔽性(分块退化为逐行但功能完全正确，不产生任何运行时错误)。</div>
+
+<h4>P11: 推理时反向传播(计算范式天花板)</h4>
+
+<p>当模型的推理语义要求计算梯度(如分子动力学的力/应力计算、Jacobian矩阵)时，autograd backward成为推理计算的<strong>必要组成部分</strong>。backward是forward算子链的完整镜像——继承了前向所有碎片化(P1)和dispatch开销(P8)，但无法通过前向优化的技术手段(monkey-patch融合、图编译)独立优化。</p>
+
+<div class="box red">
+<h4>案例: MACE分子动力学模型</h4>
+<p><strong>现象:</strong> 完整推理(energy+forces+stress)25.2ms，其中backward=14.9ms(59%)。energy-only前向仅10.3ms。</p>
+<p><strong>分析(round_3/candidates.md):</strong> C14 backward被标记为"结构性——当前栈可行动点为0"。原因链:</p>
+<ul>
+<li>eager backward是全前向op链的镜像(F-103): mul 341次/copy_ 230次/as_strided 4976次，计数翻倍</li>
+<li>grad调用已是最小形态——<code>torch.autograd.grad(energy, positions)</code>，无法进一步精简</li>
+<li>图编译(唯一的框架层补救)在Round 2已被e3nn RecursiveScriptModule阻断(C11 BackendCompilerFailed)</li>
+<li>手写解析力函数 = 架构级重写，风险不可控，标记为用户决策项</li>
+</ul>
+<p><strong>结论:</strong> P11代表了一种<strong>计算范式设定的天花板</strong>——当推理必须包含backward时，59%的时间处于"已识别、无法在当前栈上优化"的状态。</p>
+</div>
+
+<div class="note"><strong>P11与P1/P8的区别:</strong> P1(碎片化)和P8(框架开销)的解法(融合/图编译/配置)对forward有效但对backward无效——backward的算子图由autograd引擎自动生成，不受monkey-patch影响。P11的唯一解法路径是: (a)架构级重写(手写解析梯度，消除autograd)，或(b)图编译对backward图的覆盖(当前CANN/torch_npu环境不支持)。两者都超出了P1-P10的"优化技术"范畴。</div>
+
+<h3>3.4 簇II — 执行资源错配</h3>
+<h4>P2: 算子-硬件失配与AI_CPU回退</h4>
+
+<p>本质: 计算被调度到了<strong>错误的执行单元</strong>。Ascend NPU的AI Core对特定数据类型(complex64)或特定算子(isin, roi_align, cumsum等)无原生实现，CANN运行时静默回退到AI_CPU——芯片上的通用控制核心，执行效率比AI Core/AIV低100-500倍。</p>
+
+<table>
+<tr><th>模型</th><th>回退算子</th><th>触发原因</th><th>占Computing</th><th>解决方式</th><th>收益</th></tr>
+<tr><td>SAM3 Image</td><td>Transpose+Slice (complex64)</td><td>RoPE complex64跨步乘，无AI Core实现</td><td><strong>92%</strong></td><td>切换仓库自带实数RoPE(一行开关)</td><td><strong>-1425ms</strong></td></tr>
+<tr><td>Whisper</td><td>UniqueWithCounts+Sort</td><td>torch.isin→Unique+Sort(AI_CPU)</td><td><strong>59.6%</strong></td><td>预计算静态suppress布尔掩码</td><td>-44.7ms</td></tr>
+<tr><td>SE3</td><td>ViewCopy (AI_CPU)</td><td>4D非连续步长赋值无AI Core实现</td><td>33%</td><td>连续化重构+设备索引缓存</td><td>-24ms</td></tr>
+<tr><td>YOLO</td><td>ReverseV2 (AI_CPU)</td><td>BGR→RGB翻转回退CPU</td><td>15%</td><td>BGR直接输入+首层conv权重翻转</td><td>-1.5ms</td></tr>
+</table>
+
+<div class="box red">
+<h4>关键发现: 单点杠杆最高的问题类型</h4>
+<p>尽管P2仅涉及~5个优化点/4个模型(轻度回退另计)，但<strong>单点收益碾压其余所有类型</strong>: SAM3 Image单行代码变更(use_rope_real=True)获得11.52x加速，占全部收益的94.6%。P2的诊断信号也最清晰: profiling的core_type字段直接标记AI_CPU。这使P2同时成为最高杠杆且最容易自动化检测的问题类别。</p>
+</div>
+
+<h4>P4: 内存分配、布局转换与数据搬运</h4>
+
+<p>设备侧计算正确但数据以<strong>错误的位置/格式/粒度</strong>到达。子类型包括:</p>
+
+<table>
+<tr><th>子类型</th><th>机制</th><th>案例</th><th>收益</th></tr>
+<tr>
+  <td><strong>动态内存增长</strong></td>
+  <td>每步per-layer in-place cat导致alloc抖动与碎片</td>
+  <td>DeepSeek KV cache 56次cat/步 → StaticCache预分配</td>
+  <td>+3067ms (1.81x)</td>
+</tr>
+<tr>
+  <td><strong>布局转换(TransData)</strong></td>
+  <td>每次conv/matmul调用时NCHW↔NC1HWC0</td>
+  <td>YOLO(530次/4.4ms=41.8%); Paddle(TransData 42%)</td>
+  <td>部分消除</td>
+</tr>
+<tr>
+  <td><strong>权重/参数H2D传输</strong></td>
+  <td>推理时权重未驻留或反复传输</td>
+  <td>Paddle(zero-bias H2D shim +8.4ms/+4ms); AlphaFold(H2D缓存+1.2s)</td>
+  <td>+12.4ms/+1.2s</td>
+</tr>
+<tr>
+  <td><strong>NPU内存分配策略</strong></td>
+  <td>默认分配器碎片化</td>
+  <td>DeepSeek(expandable_segments)</td>
+  <td>+81ms</td>
+</tr>
+<tr>
+  <td><strong>RoPE/Attention布局不匹配</strong></td>
+  <td>框架默认布局(如BNSD)与融合算子要求(BSH)不一致</td>
+  <td>DeepSeek FA2引入29040次Transpose(+421ms回退); SAM3 Image rope stride contiguous(+53ms)</td>
+  <td>±53-421ms</td>
+</tr>
+<tr>
+  <td><strong>HBM驻留缓存引发TLB压力</strong></td>
+  <td>大常驻缓存(>4GB)的HBM/TLB压力使core计算减速</td>
+  <td>AlphaFold模板静态缓存(4.1GB驻留, Pairformer减速12%, 被rejected)</td>
+  <td>净负(rejected)</td>
+</tr>
+</table>
+
+<div class="note"><strong>P4与P2的区别:</strong> P2是算子被分配到<em>错误的执行单元</em>(AI_CPU vs AI Core)；P4是数据以<em>错误的形态</em>到达正确的执行单元——需要额外的转换/搬运/分配操作。两者都属于"执行资源错配"簇，但解决路径不同: P2→替换算子实现或数据类型；P4→预分配/布局常驻/异步传输。</div>
+
+<h3>3.5 簇III — 执行组织开销</h3>
+
+<h4>P1: 算子碎片化与Host调度开销</h4>
+
+<p>Eager执行模式下每个Python级算子独立dispatch到NPU，当模型结构产生大量微小kernel时(RMSNorm→8算子, RoPE→8算子)，host dispatch开销(Python解释器+aten+aclnn)远超设备端实际计算。</p>
+
+<table>
+<tr><th>碎片来源</th><th>产生机制</th><th>典型解法</th><th>案例(收益)</th></tr>
+<tr><td>Norm层</td><td>RMSNorm分解为Cast+Pow+Mean+Add+Rsqrt+Mul链</td><td>npu_rms_norm</td><td>DeepSeek(+808ms), Mistral(+170ms), CLIP(+2.35ms), Qwen(+14ms)</td></tr>
+<tr><td>RoPE</td><td>Slice/Neg/ConcatD/BroadcastTo逐步dispatch</td><td>npu_rotary_mul</td><td>DeepSeek(+220ms), Mistral(+72ms), Qwen(+25ms)</td></tr>
+<tr><td>激活函数</td><td>QuickGELU/SwiGLU的多步分解</td><td>fast_gelu/npu_swiglu</td><td>CLIP(+1.33ms), AlphaFold(+8.3s)</td></tr>
+<tr><td>残差+Norm</td><td>Add+LayerNorm连续独立调用</td><td>npu_add_layer_norm</td><td>CLIP(+2.35ms), Mistral(+1.56ms)</td></tr>
+</table>
+
+<div class="note"><strong>Amdahl约束:</strong> 对于Free 87%的DeepSeek，消除全部host开销的理论加速上限为 $1/(1-0.87) \approx 7.7\times$。自回归解码场景中碎片化被decode步数放大: 128步 × 28层 × 8算子/层 ≈ 28,672 仅RMSNorm。</div>
+
+<h4>P8: 框架与运行时层开销</h4>
+
+<p>与P1不同，P8关注的不是"模型层的算子碎片化"而是<strong>框架自身引入的执行开销</strong>: autograd簿记、generate循环的Python调度、GC干扰、运行时配置旋钮。</p>
+
+<table>
+<tr><th>子类型</th><th>机制</th><th>案例</th><th>收益</th></tr>
+<tr>
+  <td><strong>HF generate()循环开销</strong></td>
+  <td>每步: prepare_inputs→forward→logits切片→argmax→cat→stopping_criteria，纯Python串行</td>
+  <td>Qwen2.5-Omni: 自定义轻量generate loop替代HF _sample</td>
+  <td><strong>+91.3ms</strong></td>
+</tr>
+<tr>
+  <td><strong>torch.no_grad vs inference_mode</strong></td>
+  <td>no_grad仍保留autograd版本计数器簿记; inference_mode完全跳过</td>
+  <td>Whisper(+0.52ms); CLIP(+0.79ms)</td>
+  <td>+0.5-0.8ms</td>
+</tr>
+<tr>
+  <td><strong>gc.collect()显性开销</strong></td>
+  <td>Python GC扫描全堆对象树, 在大模型下耗时显著</td>
+  <td>SAM3 Video close_session gc strip(+164.98ms); Qwen gc.disable rejected(非模型层问题)</td>
+  <td><strong>+165ms</strong></td>
+</tr>
+<tr>
+  <td><strong>_assert_async CPU回退</strong></td>
+  <td>torch _assert_async NPU不支持, 回退CPU触发同步</td>
+  <td>SAM3 Image(~1ms, rejected低ROI); SAM3 Video is_grad_enabled gate(+27ms)</td>
+  <td>+1-27ms</td>
+</tr>
+<tr>
+  <td><strong>运行时配置旋钮</strong></td>
+  <td>PYTORCH_NPU_ALLOC_CONF、CPU_AFFINITY_CONF等环境变量影响分配/调度行为</td>
+  <td>DeepSeek expandable_segments(+81ms); Paddle FLAGS_npu_reuse_event(噪声内,rejected); YOLO Profile同步移除(+0.03ms)</td>
+  <td>0-81ms</td>
+</tr>
+<tr>
+  <td><strong>图捕获/编译</strong></td>
+  <td>NPUGraph/torchair消除逐次dispatch, 以一次编译换取全序列重放</td>
+  <td>LeRobot NPUGraph(+84.8ms=57.7%); YOLO torchair GE(+1ms)</td>
+  <td><strong>+1-85ms</strong></td>
+</tr>
+</table>
+
+<div class="note"><strong>P8与P1的分野:</strong> P1的解法是"让模型层的算子更少/更大"(融合)；P8的解法是"让框架层的开销更低"(inference_mode/gc.disable/NPUGraph/配置旋钮)。P8在14个案例中出现在<strong>几乎所有模型</strong>中(10/14)，但单点收益通常较小(除Qwen generate loop和SAM3 Video gc strip外)。</div>
+
+<h4>P9: 前后处理与数据通路</h4>
+
+<p>模型forward span之外的输入/输出通路占据关键路径: 图像解码、预处理(resize/normalize/color)、NMS/后处理、数据序列化。这些操作通常在CPU上执行，与模型计算串行。</p>
+
+<table>
+<tr><th>阶段</th><th>案例</th><th>收益</th></tr>
+<tr>
+  <td><strong>输入解码/预处理</strong></td>
+  <td>SAM3 Video帧加载(ThreadPool并行decode+resize, +105.8ms); YOLO双缓冲预解码(+2.6ms); YOLO BGR直接输入(+1.5ms); Paddle单遍预处理融合(+2.67ms); Paddle uint8输入流水线+设备端归一化(+2.14ms)</td>
+  <td>+2-106ms</td>
+</tr>
+<tr>
+  <td><strong>输出NMS/后处理</strong></td>
+  <td>YOLO NMS CPU回退(8同步, +0.45ms包装); YOLO设备端NMS预过滤(+0.3ms bs1/+4.27ms bs8); Paddle FastDBPostProcess uint8(+0.38ms)</td>
+  <td>+0.3-4.3ms</td>
+</tr>
+<tr>
+  <td><strong>Tokenizer/编码</strong></td>
+  <td>SAM3 Image tokenizer copy_ H2D(1592ms被backbone队列掩蔽 → pin+non_blocking, +77.8ms暴露时间消除)</td>
+  <td>+77.8ms</td>
+</tr>
+</table>
+
+<div class="note"><strong>P9的诊断特征:</strong> wall-clock − L0模型span Total的差值即为前后处理通路时间。当此差值>总延迟的10%时，P9成为有价值的优化类别。在YOLO(差值~5ms/17.9ms≈28%)和SAM3 Video(帧加载240.8ms/2048.97ms≈12%)中达到此阈值。</div>
+
+<h4>P5: 执行组织与流水线低效</h4>
+
+<p>可并行的计算阶段被串行执行，或同步点暴露了原可隐藏的等待时间。与P8(框架层)和P9(通路层)的区别: P5关注的是<strong>多个已优化组件之间的编排方式</strong>。</p>
+
+<table>
+<tr><th>子类型</th><th>案例</th><th>收益</th></tr>
+<tr>
+  <td><strong>多流/多阶段重叠</strong></td>
+  <td>SAM3 Video det/track多流重叠(emitter线程+event barrier, +541ms); AlphaFold featurise与模型构建并行(+7s)</td>
+  <td>+7-541ms</td>
+</tr>
+<tr>
+  <td><strong>同步点消除</strong></td>
+  <td>AlphaFold _negotiate_sizes+mask.all缓存(+68ms); SAM3 Video spatial_shapes 2 D2H→单tolist(+5ms); SAM3 Image .item()延迟(+40ms掩蔽)</td>
+  <td>+5-68ms</td>
+</tr>
+<tr>
+  <td><strong>异步传输重叠</strong></td>
+  <td>SAM3 Image pin_memory+non_blocking tokenizer H2D(+77.8ms); SAM3 Video deep prefetch lookahead=2(+60.4ms)</td>
+  <td>+60-78ms</td>
+</tr>
+</table>
+
+<div class="note"><strong>GIL约束的实证:</strong> SAM3 Video案例中，纯device双流方案(无emitter线程)实测0收益——GIL争用使两个Python流无法真正并行submit kernel。解决方案是引入emitter线程+event barrier模式，将submit从Python主线程解耦。这一GIL约束在LeRobot中也被确认: 串行Euler依赖下"多流无重叠空间"。</div>
+
+<h4>P7: 并行与通信策略</h4>
+
+<p>仅在多卡场景(14个案例中仅AlphaFold 4-die SP)出现，但贡献了该模型近半收益。</p>
+
+<table>
+<tr><th>子类型</th><th>案例</th><th>收益</th></tr>
+<tr>
+  <td><strong>多样本批处理化</strong></td>
+  <td>AlphaFold diffusion+confidence 5样本从串行循环→批处理(Level 3控制流重构)</td>
+  <td><strong>+39,738ms</strong></td>
+</tr>
+<tr>
+  <td><strong>通信原语替换</strong></td>
+  <td>AlphaFold TriMult-incoming: 全尺寸AllReduce→ReduceScatter(通信量减半)</td>
+  <td>+18.6ms</td>
+</tr>
+<tr>
+  <td><strong>通信精度降级</strong></td>
+  <td>AlphaFold传输域bf16: k/v AllGather、TriMul b AllGather、diffusion x AllGather均转bf16传输+回转fp32</td>
+  <td><strong>+167,936ms</strong></td>
+</tr>
+<tr>
+  <td><strong>通信-计算布局协同</strong></td>
+  <td>AlphaFold布局/碎片批次优化(减少通信前后的布局转换)</td>
+  <td>+23,547ms</td>
+</tr>
+</table>
+
+<h3>3.6 簇IV — 必要计算效率</h3>
+<h4>P6: 计算密集型算子效率</h4>
+
+<p>当P1-P5/P7-P10的"浪费与开销"被逐步清除后，剩余时间由<strong>必要计算</strong>(MatMul, FlashAttention, Conv2D)主导。进一步优化只能通过精度降级、算子实现替换或算法形式变换。</p>
+
+<table>
+<tr><th>策略</th><th>案例</th><th>收益</th><th>门禁</th></tr>
+<tr>
+  <td><strong>fp32→bf16/fp16降精度</strong></td>
+  <td>AlphaFold FA bf16+HF32 cube(+170s=38%); WeatherNext fp16(+49.6ms); AlphaFold传输域bf16(+168s=37.8%)</td>
+  <td>极高</td>
+  <td>精度门禁(cosine≥0.999)+用户授权</td>
+</tr>
+<tr>
+  <td><strong>NPU融合注意力替换</strong></td>
+  <td>WeatherNext npu_fusion_attention(+171.6ms, 该模型最大单点收益); Mistral FA2(rejected, 精度0.97)</td>
+  <td>高</td>
+  <td>布局/掩码语义适配</td>
+</tr>
+<tr>
+  <td><strong>代数简化</strong></td>
+  <td>AlphaFold TriMul addcmul折叠(mul+add两步12GB→in-place 8GB, +2.92ms); SE3 LinearSE3布局重排(+8.83ms)</td>
+  <td>中</td>
+  <td>数值等价性</td>
+</tr>
+<tr>
+  <td><strong>NPU硬件特性利用</strong></td>
+  <td>SE3 basis k-pad到16(对齐cube单元, +1.14ms); SE3 torch.compile局部图(MergedRadialProfile, +3.59ms)</td>
+  <td>低-中</td>
+  <td>环境支持</td>
+</tr>
+</table>
+
+<div class="note"><strong>P6的"终局"特征:</strong> 多个模型在Round 3-4进入P6阶段后，剩余瓶颈声明中出现"MatMul/FA/Conv为本质计算，非浪费"的结论。DeepSeek剩余MatMul ~365ms("量化被用户禁止")，Mistral MatMul≈80%("需量化W8A8/INT4，未获授权")，WeatherNext FA 30.9ms(58.8%,"数学必要")——这标志着在当前精度约束下到达了优化地板。</div>
+
+<h3>3.7 类别间的层次解锁与瓶颈漂移</h3>
+
+<div class="box orange">
+<h4>依赖关系</h4>
+<p>十类问题之间存在<strong>层次解锁</strong>关系，解释了多轮优化中瓶颈类型的"漂移"现象:</p>
+<ul>
+<li><strong>第一层(异常消除):</strong> P2(AI_CPU回退) + P10(实现缺陷) — 通常占Computing的30-92%，消除后才暴露真实性能画像</li>
+<li><strong>第二层(浪费消除):</strong> P3(冗余计算) + P4(搬运/布局) + P1(碎片化) — 结构性浪费的系统性清理</li>
+<li><strong>第三层(组织优化):</strong> P5(流水线) + P7(通信) + P8(框架) + P9(通路) — 执行组织层面的改善</li>
+<li><strong>第四层(效率提升):</strong> P6(计算密集型) — 对必要计算本身的效率挖掘</li>
+</ul>
+<p><strong>实证:</strong> SAM3 Image的四轮优化精确遵循此路径: R1消除P2(complex64回退, -1425ms) → R2修复P4(rope contiguous+tokenizer异步) → R3-R4清理P3(sineembed缓存)+尝试P6(bf16 rejected)。</p>
+</div>
+
+<!-- ===== SECTION 4: 分析链路共性 ===== -->
+<h2>4. 分析链路共性</h2>
+
+<h3>4.1 统一分析范式: 双线交叉验证</h3>
+
+<p>所有14个模型的分析过程遵循统一的"Line A + Line B"双线范式，每轮优化产出5个标准文件。该范式可与第2章的六层要素模型对齐——Line A主要在L1(计算语义)和L6(应用集成)层工作，Line B主要在L2-L5层工作，candidates.md则完成跨层的桥接与排序。</p>
+
+<div class="box blue">
+<h4>双线分析范式与要素层的映射</h4>
+<table>
+<tr><th>阶段</th><th>Line A (源码结构线)</th><th>Line B (Profiling性能线)</th><th>覆盖要素层</th><th>产物</th></tr>
+<tr>
+  <td>输入</td>
+  <td>源码(modeling_*.py, cache_utils.py等)</td>
+  <td>L0(无barrier真实性能) + L1(有barrier详细profile)</td>
+  <td>—</td>
+  <td>—</td>
+</tr>
+<tr>
+  <td>提取</td>
+  <td>三层事实(meta/facts/suspects): 入口层→模型层→热点层; 疑点LA-001..N</td>
+  <td>7节分析(step_trace/op_statistic/kernel_details/trace_view/operator_details/memory/api_statistic); 信号S1..N + 告警X1..N</td>
+  <td>Line A → L1(语义), L6(通路)<br>Line B → L2(映射), L3(数据), L4(调度), L5(运行时)</td>
+  <td>line_a_report.md + line_b_report.md</td>
+</tr>
+<tr>
+  <td>桥接</td>
+  <td colspan="2">算子计数↔源码循环结构对齐; Input Shapes↔层类型反推; core_type↔执行单元判定</td>
+  <td>L1-L2跨层(源码→硬件); L1-L4跨层(源码→调度)</td>
+  <td>candidates.md §1候选清单(双来源标注)</td>
+</tr>
+<tr>
+  <td>分类</td>
+  <td colspan="2">Q1-Q10判定序列(§3.1)对每个候选执行分类，确定P1-P11归属</td>
+  <td>全层</td>
+  <td>候选的浪费类别标注</td>
+</tr>
+<tr>
+  <td>排序</td>
+  <td colspan="2">反事实收益上限降序; 门禁标记(用户授权/环境死路/前序依赖)</td>
+  <td>—</td>
+  <td>candidates.md §2信号追踪表</td>
+</tr>
+<tr>
+  <td>过滤</td>
+  <td colspan="2">排除项(本质计算P6兜底/环境死路L5-c/精度风险L4-e) + 盲区声明</td>
+  <td>—</td>
+  <td>candidates.md §3排除与待定项</td>
+</tr>
+</table>
+</div>
+
+<h3>4.2 六条核心推理规则</h3>
+
+<p>从14个模型的分析过程中提取出6条反复出现的推理规则，每条对应特定的要素层异常检测:</p>
+
+<h4>R1: 瓶颈定性路由 [L4→L5层]</h4>
+<div class="box green">
+<h4>Free% → 瓶颈类型 → 下钻方向</h4>
+<div class="code">IF L0.Free% > 50%  → Host-Bound → 主攻L4-a碎片化 + L5框架层
+IF L0.Free% < 10%  → Device-Bound → 主攻L1冗余 + L2错配 + L3搬运
+IF 10% < Free% < 50% → 混合型 → 分段: host间隙(L4/L5) vs 设备算子(L1/L2/L3)
+
+L1 Free 若与 L0 差异 >20pp → profiler伪影(R4)，以L0为准</div>
+<p><strong>实例:</strong> DeepSeek Free=87% → Host-Bound(L4-a); SAM3 Image Free=7% → Device-Bound(L2-a); WeatherNext Free≈0% → 纯Device(L1-f+L2-b); MACE Free=59% → 混合(L4-a前向 + L1-e反向)</p>
+</div>
+
+<h4>R2: AI_CPU前置扫描 [L2层]</h4>
+<div class="box green">
+<h4>core_type=AI_CPU 且占比>5% → P2优先处理</h4>
+<div class="code">FOR each op IN op_statistic:
+  IF op.core_type == 'AI_CPU' AND op.time_pct > 5%:
+    PRIORITY_FLAG(op, P2)  -- 优先于R1的瓶颈定性
+
+理由: P2单点杠杆最高(SAM3 92%, Whisper 60%)且检测确定性最强</div>
+<p>这条规则是从14个案例的第一性原理推导中新增的——R1的Free%路由在R2之前执行会误导下钻方向(SAM3 Image Free=7%看似Device-Bound，但92%是AI_CPU回退而非真实计算)。</p>
+</div>
+
+<h4>R3: 算子计数-源码桥接 [L1↔L4跨层]</h4>
+<div class="box green">
+<h4>op_count ÷ (steps × layers) ↔ 源码循环结构</h4>
+<div class="code">验证: profiling.op_count ≈ per_step_calls × decode_steps × num_layers
+
+DeepSeek: aclnnCat 12765 ÷ 128步 ≈ 100/步 → 56(KV cache=28层×2) + 44(其他) ✓
+Mistral: ReduceMean 6400 ÷ 50步 = 128/步 → 65(=32层×2+final_norm) ✓
+AlphaFold: GLU 552,847次 → chunk_rows=1 × 1001行 × 调用次数 → 分块公式bug ✓
+
+闭合: 计数可精确反推到源码行 → 直接生成候选方案</div>
+</div>
+
+<h4>R4: 伪信号排除 [L5层→全层]</h4>
+<div class="box green">
+<h4>L1-only信号排除(profiler伪影识别)</h4>
+<div class="code">排除条件(满足任一):
+  1. L1 Free与L0差异 >20pp → barrier注入(DeepSeek, CLIP, YOLO)
+  2. "Python/Module层100%" 但缺cpu_op → with_stack缺失(AlphaFold, SAM3)
+  3. 被已确认信号遮蔽 → 伪抬高(SAM3 S10/S11被S14 copy_)
+  4. timeline "断桥" → python_function frames=0(SAM3)
+  5. dispatch预估值与L0不一致 → 异步流水已重叠(WeatherNext 35517%排除)</div>
+</div>
+
+<h4>R5: 反事实收益排序 [全层]</h4>
+<div class="box green">
+<h4>Amdahl法则 + 门禁标记 + 层级解锁依赖</h4>
+<div class="code">反事实收益上限 = min(可消除绝对时间, 端到端 × 占比)
+Amdahl加速上限 = 1 / (1 - 可消除占比)
+
+排序规则: 反事实收益上限 DESC
+门禁标记:
+  - "需用户授权" (P6精度放宽, P11架构重写)
+  - "环境死路" (L5-c: torch.compile/triton/GE不可用)
+  - "依赖前序" (C3收益需C1先落地后重估)
+  - "迭代放大风险" (L4-e: ODE/chaotic模型精度约束)</div>
+</div>
+
+<h4>R6: 迭代误差放大评估 [L4-e层, 新增]</h4>
+<div class="box green">
+<h4>迭代/循环结构的精度约束前置评估</h4>
+<div class="code">IF model_has_iterative_path(ODE/autoregressive/chaotic):
+  amplification_factor = estimate_error_propagation(steps, structure)
+  precision_budget = gate_threshold / amplification_factor
+  
+  IF precision_budget < single_op_error(proposed_dtype):
+    MARK candidate as "迭代放大风险"
+    
+案例验证:
+  LeRobot: 单步8.4e-5 × 10步ODE → 5.9e-2 (放大~700x) > 门禁5e-2 → rejected
+  WeatherNext: fp16全模型 cosine=0.22 (chaotic放大) → R1 rejected
+              → R4 GNN fp32保护后 PASS (选择性降精度绕过放大路径)</div>
+</div>
+
+<h3>4.3 轮次间的分析链路演进</h3>
+
+<p>多轮优化遵循§2.5提出的四层解锁关系，每轮的瓶颈类型沿"异常→浪费→组织→效率"路径漂移:</p>
+
+<table>
+<tr><th>阶段</th><th>要素层重心</th><th>典型问题类型</th><th>主要动作</th><th>案例</th></tr>
+<tr>
+  <td>Round 1</td>
+  <td>L2(错配) + L1(缺陷/冗余)</td>
+  <td>P2/P10/P3(异常层+高频浪费)</td>
+  <td>消除最大单点异常</td>
+  <td>SAM3(-1425ms P2), AlphaFold(bug P10), DeepSeek(-3067ms P4), Whisper(-44.7ms P2→P3)</td>
+</tr>
+<tr>
+  <td>Round 2</td>
+  <td>L1(冗余) + L3(布局) + L4(碎片)</td>
+  <td>P1/P3/P4(前轮遮蔽显性化)</td>
+  <td>融合+合并+次级优化</td>
+  <td>Mistral(QKV+GateUp P3), SAM3(rope contiguous P4→L3-b), Qwen(generate loop P8→L5-a)</td>
+</tr>
+<tr>
+  <td>Round 3</td>
+  <td>L4(流水线) + L5(框架) + L6(通路)</td>
+  <td>P5/P8/P9(组织层)</td>
+  <td>执行模式+框架清理+通路优化</td>
+  <td>SAM3 Video(multi-stream P5, gc P8, 帧加载 P9), LeRobot(NPUGraph P8)</td>
+</tr>
+<tr>
+  <td>Round 4+</td>
+  <td>L1(精度/算法) + L3(通信精度)</td>
+  <td>P6/P7(效率层) + P11(天花板)</td>
+  <td>精度降级+通信优化+天花板确认</td>
+  <td>WeatherNext(fp16 P6), AlphaFold(bf16+通信 P6/P7), MACE(backward P11确认)</td>
+</tr>
+</table>
+
+<div class="note"><strong>关键机制:</strong> 每轮优化后需<strong>重新采集profiling并重新执行R1-R2</strong>——瓶颈类型会在轮次间质变。典型轨迹: DeepSeek从L4(Host-Bound 87%) → R2释放后L4(66%) → R3融合后L1-d/L4(compute floor)。SAM3 Image从L2(AI_CPU 92%) → 修复后L3(布局/传输) → 清理后L1-d(GEMM/FA地板)。这种"层间漂移"是四层解锁关系的直接体现。</div>
+
+<!-- ===== SECTION 5: 形式化推理可行性 ===== -->
+<h2>5. 形式化推理可行性分析</h2>
+
+<h3>5.1 形式化的两个维度</h3>
+
+<p>将"能否形式化"拆解为两个正交维度: (1) <strong>分析流程</strong>——从profiling数据到候选方案的推理链; (2) <strong>问题分类</strong>——将候选归入P1-P11的判定过程。前者对应§4的R1-R6规则链，后者对应§3.1的Q1-Q10判定序列。</p>
+
+<h4>维度一: 分析流程的四阶段形式化评估</h4>
+<table>
+<tr><th>阶段</th><th>输入</th><th>输出</th><th>依赖规则</th><th>要素层</th><th>形式化可行性</th></tr>
+<tr>
+  <td><strong>S1 瓶颈定性</strong></td>
+  <td>L0 step_trace</td>
+  <td>Host/Device/Mixed + L2-a前置扫描</td>
+  <td>R1 + R2(AI_CPU前置)</td>
+  <td>L4→L5; L2</td>
+  <td><span class="badge green">高</span> 确定性阈值规则</td>
+</tr>
+<tr>
+  <td><strong>S2 信号-源码桥接</strong></td>
+  <td>op_statistic + 源码AST</td>
+  <td>闭合的(op→source_line)映射</td>
+  <td>R3(计数桥接) + R4(伪信号排除)</td>
+  <td>L1↔L4跨层</td>
+  <td><span class="badge green">高</span> 算术+AST遍历均可自动化</td>
+</tr>
+<tr>
+  <td><strong>S3 分类与排序</strong></td>
+  <td>闭合信号集</td>
+  <td>P1-P11归属 + 收益排序</td>
+  <td>Q1-Q10序列 + R5(Amdahl) + R6(迭代放大)</td>
+  <td>全层</td>
+  <td><span class="badge orange">中</span> Q序列可编码; R6需模型结构知识</td>
+</tr>
+<tr>
+  <td><strong>S4 方案生成</strong></td>
+  <td>排序候选 + P类别</td>
+  <td>具体代码变更</td>
+  <td>知识图谱(§5.3) + 领域推理</td>
+  <td>—</td>
+  <td><span class="badge orange">中</span> 高频pattern可模板化; 长尾需创造性推理</td>
+</tr>
+</table>
+
+<h4>维度二: Q1-Q10判定序列的形式化</h4>
+
+<p>§3.1提出的Q1-Q10序列本身就是一组可编码的规则。将其转写为形式化表达:</p>
+
+<div class="code">-- 判定序列 (Datalog-style, 按优先级, 命中即归类)
+-- 输入: profiling数据P, 源码分析结果S, 要素层异常集A
+
+classify(Op, p2)  :- P.core_type(Op, 'AI_CPU'), P.time_pct(Op, Pct), Pct > 5.     -- Q1
+classify(Op, p10) :- S.design_intent(Op, Intent), P.behavior(Op, Actual),
+                     contradicts(Intent, Actual).                                     -- Q2 (需语义理解)
+classify(Op, p1)  :- P.l0_free_pct(Model, F), F > 50,
+                     P.kernel_count(Op, K), K > 10000,
+                     P.pct_under_20us(Op, Pct), Pct > 90.                            -- Q3
+classify(Op, p3)  :- S.is_loop_invariant(Op, true).                                  -- Q4a
+classify(Op, p3)  :- S.has_no_consumer(Op, true).                                    -- Q4b
+classify(Op, p4)  :- P.op_name(Op, N), N in ['TransData','Transpose','Cast'],
+                     P.time_pct(Op, Pct), Pct > 10.                                  -- Q5
+classify(Op, p9)  :- P.outside_model_span(Op, true).                                 -- Q6
+classify(Op, p8)  :- S.is_framework_overhead(Op, true).                              -- Q7
+classify(Op, p5)  :- P.has_overlap_opportunity(Segment, true),
+                     P.exposed_idle(Segment, T), T > threshold.                       -- Q8
+classify(Op, p7)  :- P.is_communication(Op, true),
+                     P.bandwidth_utilization(Op, U), U < 0.8.                         -- Q9
+classify(Op, p6)  :- not classify(Op, _).                                            -- Q10 兜底
+classify(Op, p11) :- S.requires_backward(Model, true),
+                     P.backward_pct(Model, Pct), Pct > 30.                           -- P11 特判</div>
+
+<div class="note"><strong>形式化边界:</strong> Q2(P10实现缺陷)是唯一需要<strong>语义理解</strong>的规则——判断"代码行为是否违背设计意图"无法从profiling数据自动推断。14个案例中仅AlphaFold Transition触发此规则，且是通过"552K GLU调用次数与分块设计意图矛盾"这一数量级异常被识别的。可行的近似: 检测"算子调用次数比源码结构预期高出1个数量级以上"作为P10候选的启发式信号。</div>
+
+<h3>5.2 S1+S2: 可完全形式化的前端</h3>
+
+<p>S1+S2的推理逻辑可用确定性规则完全表达，占分析总时间~40-50%:</p>
+
+<div class="code">-- S1: 瓶颈定性 + AI_CPU前置(R1+R2)
+bottleneck_type(Model, host_bound) :- l0_free_pct(Model, F), F > 50,
+                                      not has_ai_cpu_dominant(Model).
+bottleneck_type(Model, ai_cpu_dominant) :- has_ai_cpu_dominant(Model).
+bottleneck_type(Model, device_bound) :- l0_free_pct(Model, F), F < 10.
+has_ai_cpu_dominant(Model) :- ai_cpu_total_pct(Model, Pct), Pct > 30.
+
+-- S2: 计数桥接闭合(R3)
+bridge_closed(Model, Op, Line) :-
+    profiling_count(Model, Op, N),
+    source_loop(Model, Line, PerCall, Calls, Layers),
+    abs(N - PerCall * Calls * Layers) / N < 0.05.
+
+-- S2: 形状指纹(R3补充)
+shape_attribution(Model, Op, LayerType) :-
+    kernel_shapes(Model, Op, ShapeDist),
+    model_layer_shapes(Model, LayerType, Expected),
+    distribution_match(ShapeDist, Expected, 0.95).
+
+-- R4: 伪信号排除
+artifact(Model, Signal) :- l0_free_pct(Model, F0), l1_free_pct(Model, F1),
+                           abs(F1 - F0) > 20, signal_source(Signal, l1_only).</div>
+
+<h3>5.3 S3: 半形式化的分类与排序</h3>
+
+<p>S3的核心是将闭合信号映射到P类别并排序。Q1-Q10的大部分规则可直接编码(§5.1已展示)，但两个环节需要半结构化知识:</p>
+
+<h4>环节一: 浪费分类规则(基于11类归纳)</h4>
+<div class="code">-- 完整分类规则集(扩展至P1-P11)
+waste_class(p1_fragmentation, Op) :-
+    op_per_step(Op, Count), Count > 50, avg_duration_us(Op, Dur), Dur < 20.
+waste_class(p2_ai_cpu, Op) :-
+    core_type(Op, 'AI_CPU'), computing_pct(Op, Pct), Pct > 5.
+waste_class(p3_redundant, Op, Line) :-
+    bridge_closed(_, Op, Line), is_loop_invariant(Line).
+waste_class(p3_dead_call, Op, Line) :-
+    bridge_closed(_, Op, Line), has_no_consumer(Line).
+waste_class(p4_layout, Op) :-
+    op_name(Op, N), N in ['TransData', 'Transpose', 'Cast'], total_pct(Op, Pct), Pct > 10.
+waste_class(p4_alloc, Op) :-
+    op_name(Op, 'aclnnCat'), op_per_step(Op, Count), Count > 20.
+waste_class(p5_pipeline, Segment) :-
+    segment_type(Segment, serial), overlap_opportunity(Segment, true).
+waste_class(p7_comm, Op) :-
+    is_collective(Op, true), bandwidth_util(Op, U), U < 0.5.
+waste_class(p8_framework, Op) :-
+    is_framework_call(Op, true), time_ms(Op, T), T > 1.
+waste_class(p9_prepost, Op) :-
+    outside_model_span(Op, true), time_ms(Op, T), T > 1.
+waste_class(p11_backward, Model) :-
+    requires_backward(Model, true), backward_pct(Model, Pct), Pct > 30.</div>
+
+<h4>环节二: 迭代放大风险评估(R6)</h4>
+<p>R6无法完全形式化——评估"误差通过迭代路径放大多少倍"需要对模型计算图的拓扑分析和动力系统稳定性判断。可行的近似:</p>
+<div class="code">-- R6近似: 迭代结构标记 + 经验放大因子
+iterative_structure(Model, ode, Steps)   :- source_has_ode_solver(Model, Steps).
+iterative_structure(Model, autoregressive, Steps) :- source_has_decode_loop(Model, Steps).
+iterative_structure(Model, chaotic, _)   :- domain_tag(Model, weather) ; domain_tag(Model, fluid).
+
+precision_risk(Model, high) :- iterative_structure(Model, _, Steps), Steps > 5.
+precision_risk(Model, low)  :- not iterative_structure(Model, _, _).</div>
+
+<h3>5.4 S4: 方案生成的知识图谱</h3>
+
+<p>S4的核心是"P类别 → 解决方案模板"的检索。§5.1的pattern-solution表(12个pattern)已覆盖~65-75% accepted优化点。将其组织为知识图谱:</p>
+
+<div class="box purple">
+<h4>知识图谱结构</h4>
+<ul>
+<li><strong>节点类型:</strong> ProblemCategory(P1-P11), AnomalyPattern(L1-a..L6-c), DetectionRule(R1-R6/Q1-Q10), SolutionTemplate(具体代码模板), NPUApi(npu_rms_norm等), Constraint(精度门禁/checkpoint兼容/部署约束)</li>
+<li><strong>关系:</strong> AnomalyPattern --classified_as→ ProblemCategory; AnomalyPattern --detected_by→ DetectionRule; ProblemCategory --solved_by→ SolutionTemplate; SolutionTemplate --uses→ NPUApi; SolutionTemplate --constrained_by→ Constraint</li>
+<li><strong>匹配流程:</strong> profiling + AST → R1-R6检测 → 匹配AnomalyPattern → Q1-Q10分类 → 检索SolutionTemplate → 评估Constraint → 参数化生成代码变更</li>
+</ul>
+<p><strong>覆盖率:</strong> 12个高频pattern覆盖~65-75% accepted优化点。剩余25-35%分为两类: (a) P11(推理时backward)和L6-c(部署约束)——当前无solution template，只能标记为用户决策项; (b) 模型特异性逻辑(SE3等变收缩链、AlphaFold多卡通信拓扑)——需要领域知识的创造性推理。</p>
+</div>
+
+<h3>5.5 形式化推理的边界</h3>
+
+<p>从六层要素模型和R1-R6规则链的视角，形式化能力的边界如下:</p>
+
+<table>
+<tr><th>边界类型</th><th>要素层</th><th>原因</th><th>案例</th><th>近似策略</th></tr>
+<tr>
+  <td><strong>语义理解</strong></td>
+  <td>L1(Q2/P10)</td>
+  <td>判断"代码行为vs设计意图"需理解开发者原始意图</td>
+  <td>AlphaFold分块公式bug</td>
+  <td>数量级异常启发式(调用次数 > 预期10x)</td>
+</tr>
+<tr>
+  <td><strong>环境兼容性</strong></td>
+  <td>L5(L5-c)</td>
+  <td>torch.compile/GE在特定CANN版本上是否可用，无法从profiling推断</td>
+  <td>14/14模型遇到图编译限制</td>
+  <td>环境能力矩阵(一次性探测)</td>
+</tr>
+<tr>
+  <td><strong>融合算子语义</strong></td>
+  <td>L2(L2-b)</td>
+  <td>NPU融合算子参数语义与数学推导假设不一致</td>
+  <td>AlphaFold FA scale死路#16</td>
+  <td>已知语义陷阱注册表(持续积累)</td>
+</tr>
+<tr>
+  <td><strong>优化交互效应</strong></td>
+  <td>跨层</td>
+  <td>两个独立有效的优化叠加后可能回退(非线性交互)</td>
+  <td>Mistral swiglu+cat(-356ms); LeRobot S2+S6精度预算冲突</td>
+  <td>增量AB验证(无法预判，只能实测)</td>
+</tr>
+<tr>
+  <td><strong>迭代放大量化</strong></td>
+  <td>L4(L4-e)</td>
+  <td>精确的误差放大因子需要动力系统分析</td>
+  <td>LeRobot ODE 700x, WeatherNext chaotic</td>
+  <td>保守策略: iterative_structure标记 → 分层降精度</td>
+</tr>
+<tr>
+  <td><strong>架构级创造性</strong></td>
+  <td>L1(P11)</td>
+  <td>推理时backward的消除需架构重写(如手写解析梯度)</td>
+  <td>MACE 59%时间无可行方案</td>
+  <td>标记为用户决策项; 无自动化路径</td>
+</tr>
+</table>
+
+<!-- ===== SECTION 6: 优化建模路径 ===== -->
+<h2>6. 共性问题Pattern的优化建模路径</h2>
+
+<h3>6.1 建模优先级矩阵</h3>
+
+<p>按"出现频率 × 平均收益 × 建模难度"评估各问题类别的建模价值，并标注对应的要素层:</p>
+
+<table>
+<tr><th>Pattern</th><th>P类别</th><th>要素层</th><th>频率</th><th>单点收益范围</th><th>建模难度</th><th>建模价值</th></tr>
+<tr><td>AI_CPU回退消除</td><td>P2</td><td>L2</td><td>4/14</td><td>+1.5ms ~ +1425ms</td><td><span class="badge green">低</span></td><td><span class="badge green">极高</span></td></tr>
+<tr><td>循环不变量外提</td><td>P3</td><td>L1</td><td>5/14</td><td>+2.5ms ~ +52ms</td><td><span class="badge green">低</span></td><td><span class="badge green">高</span></td></tr>
+<tr><td>融合决策(碎片化)</td><td>P1</td><td>L4</td><td>9/14</td><td>+0.8ms ~ +808ms</td><td><span class="badge orange">中</span></td><td><span class="badge green">高</span></td></tr>
+<tr><td>同步/传输消除</td><td>P4/P5</td><td>L3/L4</td><td>7/14</td><td>+4ms ~ +541ms</td><td><span class="badge orange">中</span></td><td><span class="badge green">高</span></td></tr>
+<tr><td>框架层清理</td><td>P8</td><td>L5</td><td>10/14</td><td>+0.5ms ~ +165ms</td><td><span class="badge green">低</span></td><td><span class="badge orange">中</span></td></tr>
+<tr><td>精度降级决策</td><td>P6</td><td>L1</td><td>10/14尝试</td><td>+50ms ~ +170s</td><td><span class="badge red">高</span></td><td><span class="badge orange">中</span></td></tr>
+<tr><td>推理时backward</td><td>P11</td><td>L1</td><td>1/14</td><td>14.9ms(59%时间)</td><td><span class="badge red">极高</span></td><td><span class="badge red">低</span>(无自动化路径)</td></tr>
+</table>
+
+<h3>6.2 L2层: AI_CPU回退消除(P2) — 静态规则建模</h3>
+
+<p>建模难度最低、杠杆最高的pattern。检测完全确定性(core_type字段)，消除路径是"触发原因 → 等价变换"的查表操作。</p>
+
+<div class="code">DETECT:  op_statistic.core_type == 'AI_CPU' AND op.time_pct > 5%
+RESOLVE: 按触发原因查变换库 →
+  complex64 Slice/Transpose → 搜索等价实数实现 (SAM3: use_rope_real=True)
+  isin → 静态掩码预计算 (Whisper: 布尔掩码替代torch.isin)
+  flip/reverse → 权重翻转 (YOLO: BGR直接输入+首层conv权重翻转)
+  非连续步长赋值 → 连续化重构 (SE3: out{d}_fused连续重构)
+  roi_align空输入 → 空张量短路 (SAM3: n_boxes==0时new_zeros替代)
+VALIDATE: bit-exact或fp32-ε级 + cosine门禁
+BENEFIT: L0口径单算子时间 × 出现次数</div>
+
+<div class="note"><strong>建模结论:</strong> 变换库当前覆盖5种回退模式。SAM3的完整证据链(SIGNAL→FINGERPRINT→ROOT_CAUSE→TRANSFORM→VERIFY→RESULT)可作为检测-消除的标准流程模板。限制: 变换库需持续积累——新模型可能触发新回退模式。</div>
+
+<h3>6.3 L1层: 循环不变量外提(P3) — AST+Profiling自动化</h3>
+
+<div class="code">DETECT: AST分析 → 识别循环体内常量表达式 + has_device_op
+VERIFY: profiling op_count(E) ≈ loop_iterations → 闭合
+BENEFIT = op_count × avg_time × (1 - cache_lookup_cost)  ≈ op_count × avg_time</div>
+
+<table>
+<tr><th>模型</th><th>不变量</th><th>重复次数</th><th>单次成本</th><th>收益</th></tr>
+<tr><td>Whisper</td><td>suppress掩码(torch.isin, AI_CPU)</td><td>每解码步(全词表)</td><td>36ms</td><td><strong>+44.7ms</strong></td></tr>
+<tr><td>WeatherNext</td><td>Q-scale(q/sqrt(d), 每层恒定)</td><td>16层×前向</td><td>2.7ms</td><td><strong>+43ms</strong></td></tr>
+<tr><td>LeRobot</td><td>RoPE频率表</td><td>272次/推理</td><td>0.19ms</td><td><strong>+52.4ms</strong></td></tr>
+<tr><td>SAM3 Video</td><td>neck位置编码</td><td>每帧×8帧</td><td>6ms</td><td><strong>+48ms</strong></td></tr>
+<tr><td>Qwen2.5-Omni</td><td>RoPE cos/sin表</td><td>每步×28层</td><td>0.4ms</td><td><strong>+10.9ms</strong></td></tr>
+</table>
+
+<div class="note"><strong>建模结论:</strong> 最易自动化的pattern。5个案例的收益公式完全满足 <code>收益 = 重复次数 × 单次成本</code>。注意: Whisper案例同时属于P2(isin回退AI_CPU)和P3(循环不变量)——循环不变量外提消除了每步的AI_CPU回退，这体现了"一个优化点可同时解决多层问题"的特征。</div>
+
+<h3>6.4 L4层: 融合决策(P1) — Shape-Aware成本模型</h3>
+
+<p>给定连续算子序列 $O = \{o_1, ..., o_n\}$，融合有益当且仅当:</p>
+$$(n-1)d + \sum_{i=1}^{n} t_i - \eta(\text{shape}) \cdot T_{\text{ideal}} > w + c + a$$
+<p>其中各项含义:</p>
+
+<table>
+<tr><th>项</th><th>含义</th><th>量级</th><th>确定方式</th></tr>
+<tr><td>$d$</td><td>单次dispatch开销</td><td>5-20μs</td><td>L0 api_statistic测量</td></tr>
+<tr><td>$\eta$</td><td>融合算子tiling效率比(小shape惩罚大)</td><td>0.5-1.0</td><td>按shape分桶校准</td></tr>
+<tr><td>$c$</td><td>数据重组拷贝成本(cat/contiguous)</td><td>0-数百ms</td><td>从L2-b案例回归</td></tr>
+<tr><td>$a$</td><td>接口适配成本(zeros_like/pad)</td><td>0-数百ms</td><td>从L2-c案例回归</td></tr>
+<tr><td>$w$</td><td>Python monkey-patch包装器开销</td><td>1-5μs</td><td>微基准</td></tr>
+</table>
+
+<p><strong>失败案例验证:</strong> Mistral npu_swiglu R2(c=cat全量拷贝, -356ms)、R4(η低, [1,28672]小shape, -63.7ms)、add+norm R3(a=zeros_like, -168.6ms)三个失败均可由修正模型预判。DeepSeek/Mistral/Qwen的RMSNorm/RoPE融合(均accepted)处于$\eta \approx 1$的大shape稳定区。</p>
+
+<h3>6.5 L3/L4层: 同步-传输消除(P4/P5) — 同步图模型</h3>
+
+$$T_{\text{pipeline}} = T_{\text{compute}} + T_{\text{exposed\_sync}} + T_{\text{exposed\_transfer}}$$
+
+<div class="code">构建 Sync Graph G = (V, E):
+  V = { device_ops } ∪ { sync_points(.item/.cpu/assert_async/gc) }
+  E = data-dependency edges
+
+优化策略(按成本递增):
+  1. 消除不必要sync (gc.collect/eval-assert → P8清理)
+  2. 合并相邻sync (spatial_shapes 2×D2H→1×tolist → P4消除)
+  3. 延迟sync到最晚消费点 (NMS D2H延迟 → P5重排)
+  4. 异步传输重叠 (pin_memory+non_blocking → P4/P5协同)
+  5. 多流重叠 (emitter线程+event barrier → P5, 但受L5-e GIL约束)</div>
+
+<div class="note"><strong>GIL约束的实证:</strong> SAM3 Video纯device双流方案实测0收益——GIL争用使两个Python流无法真正并行submit。解决方案是引入emitter线程+event barrier，将submit从主线程解耦。这一GIL约束(L5-e)是同步图模型必须包含的约束条件。</div>
+
+<h3>6.6 L1层: 精度降级(P6) — 分层约束优化</h3>
+
+$$\min_{\text{dtype}_1, ..., \text{dtype}_K} \sum_k T_k(\text{dtype}_k) \quad \text{s.t.} \quad \text{cosine}(\text{output}, \text{golden}) \geq \theta$$
+
+<p>从14个案例(8个精度相关尝试, 3 accepted / 5 rejected)中提炼的关键约束:</p>
+
+<table>
+<tr><th>约束</th><th>来源</th><th>形式化</th></tr>
+<tr><td><strong>值域溢出</strong></td><td>Paddle: LKPAN激活78941 > fp16上限65504 → NaN</td><td><code>IF max(activation) > dtype.max: REJECT</code></td></tr>
+<tr><td><strong>迭代放大(L4-e)</strong></td><td>LeRobot ODE 700x, WeatherNext chaotic cosine 0.22</td><td>R6规则: 迭代路径 → 分层降精度(保护聚合/ODE层)</td></tr>
+<tr><td><strong>精度预算冲突</strong></td><td>LeRobot S2''+S6叠加超出包络7.3e-2 > 5e-2</td><td>多优化点精度预算需全局簿记，非独立判定</td></tr>
+<tr><td><strong>用户授权门禁</strong></td><td>AlphaFold R7才获得bf16授权; 多模型"未获授权"</td><td>将精度降级标记为用户决策项，非自动化范畴</td></tr>
+</table>
+
+<div class="note"><strong>建模结论:</strong> 精度降级的<strong>机会识别</strong>可建模(fp32占比>50% + mac正常 → P6候选)，但<strong>可行性判断</strong>必须分层分模块: 全模型一刀切大概率失败(WeatherNext R1, CLIP, Paddle均失败)。WeatherNext R4成功案例(GNN fp32保护 + 其余fp16)是"分层策略"的正面验证。</div>
+
+<h3>6.7 形式化不可达区域: P11与L6-c</h3>
+
+<div class="box red">
+<h4>P11(推理时backward): 无自动化建模路径</h4>
+<p>MACE的backward=59%被标记为"结构性——当前栈无方案"。唯一的解法路径——手写解析梯度(消除autograd)或图编译对backward图的覆盖——都超出了profiling+源码分析能自动处理的范畴。P11的建模意义不在于"如何优化"而在于<strong>"如何识别并标记为天花板"</strong>: <code>IF requires_backward AND backward_pct > 30% AND no_graph_compile: FLAG as P11_ceiling</code>。</p>
+</div>
+
+<div class="box orange">
+<h4>L6-c(部署约束): 作为前置检查而非优化建模</h4>
+<p>SE3的动态shape(每新shape重编译18-25s)和checkpoint兼容性约束不直接产生性能问题，但将某些优化方案从"可实施"变为"不可实施"。建模路径: 在方案生成(S4)阶段增加<strong>约束检查层</strong>——对每个SolutionTemplate检查: (1) 是否改变state_dict结构? → 需checkpoint remap; (2) 是否要求static shape? → 检查workload是否动态; (3) 是否要求HBM驻留? → 检查峰值容量余量。</p>
+</div>
+
+<!-- ===== SECTION 6: 失败模式分析 ===== -->
+<h2>7. 失败模式分析(Rejected优化点)</h2>
+
+<p>约70个rejected/partial优化尝试(约40%拒绝率)提供了同样有价值的信息。按失败根因分类:</p>
+
+<table>
+<tr><th>失败类型</th><th>频率</th><th>典型表现</th><th>代表案例</th></tr>
+<tr>
+  <td><strong>环境/工具链限制</strong></td>
+  <td>~25个</td>
+  <td>torch.compile/triton/GE不可用; 编译失败; AclSetCompileopt崩溃</td>
+  <td>DeepSeek(triton缺失), Whisper(dynamo dict断裂), CLIP(GE初始化失败), Qwen(torchair protobuf)</td>
+</tr>
+<tr>
+  <td><strong>融合算子反效果</strong></td>
+  <td>~15个</td>
+  <td>融合引入的数据搬运/接口适配/tiling效率低超过融合收益</td>
+  <td>Mistral(npu_swiglu -356ms), DeepSeek(FA2引入Transpose +421ms), Qwen(npu_add_rms_norm返回额外张量)</td>
+</tr>
+<tr>
+  <td><strong>精度门禁失败</strong></td>
+  <td>~12个</td>
+  <td>cosine &lt; 阈值; 输出token改变; NaN溢出</td>
+  <td>Mistral(npu_fusion_attention cosine 0.97), Paddle(fp16 NaN), LeRobot(精度预算冲突)</td>
+</tr>
+<tr>
+  <td><strong>性能在噪声带内</strong></td>
+  <td>~10个</td>
+  <td>A/B测试符号翻转; 收益&lt;测量方差; 进程间差异大于优化收益</td>
+  <td>Paddle(FLAGS_npu_reuse_event A/B翻转), Mistral(torch.compile 4.7ms在方差内), Whisper(StaticCache -0.87ms)</td>
+</tr>
+<tr>
+  <td><strong>前提假设不成立</strong></td>
+  <td>~8个</td>
+  <td>被优化的路径实际不是瓶颈; 输入条件不满足预期</td>
+  <td>SAM3 Video(VC17 D2H merge前提错误: obj_ids实为CPU驻留), DeepSeek(手写decode loop比HF更慢)</td>
+</tr>
+<tr>
+  <td><strong>收益/风险比不足</strong></td>
+  <td>~5个</td>
+  <td>收益过小(&lt;1ms)而改动涉及语义风险</td>
+  <td>SAM3 Image(_assert_async ~1ms vs device assert语义面), YOLO(非零top-k -0.18ms vs 框丢失风险)</td>
+</tr>
+</table>
+
+<div class="box red">
+<h4>关键失败pattern: 环境死路的系统性</h4>
+<p>14/14模型均遇到<strong>torch.compile或图编译环境限制</strong>。这不是单一工具链问题，而是系统性缺口: torch_npu的inductor/dynamo/torchair在CANN 9.1.0 aarch64环境下存在多种不兼容(triton缺失、GE初始化失败、ModelOutput dict图断裂、protobuf版本冲突、forkserver EOFError)。这意味着"图级优化"这一最有潜力消除P1(碎片化dispatch)的路径在当前环境整体不可用，迫使所有模型转向逐算子的fusion或monkey-patch方案。</p>
+</div>
+
+<!-- ===== SECTION 7: 结论 ===== -->
+<h2>8. 总结与建议</h2>
+
+<h3>7.1 核心结论</h3>
+
+<div class="box blue">
+<h4>结论 1: 4簇11类问题构成NPU优化的完整问题空间</h4>
+<p>从六层计算要素模型(§2)自顶向下推导出24个异常模式，映射为4簇11类问题(§3)。其中P11(推理时反向传播)是由要素模型揭示的确定性缺口——MACE 59%的时间属于此类且"当前栈无方案"，代表了计算范式层面的天花板。迭代误差放大(L4-e)和部署约束(L6-c)分别作为P6的约束维度和优化流程前置检查项处理。类别间存在四层解锁关系(异常→浪费→组织→效率)。</p>
+</div>
+
+<div class="box blue">
+<h4>结论 2: 分析链路的前半段可形式化，后半段可半结构化</h4>
+<p>双线交叉验证范式(Line A + Line B)的前两个阶段(S1瓶颈定性 + S2信号-源码桥接)完全可用确定性规则形式化表达，占分析时间~40-50%。第三阶段(S3候选排序)可通过Amdahl估算+浪费分类规则半形式化——新增的Q1-Q10判定序列(§2.1)本身即为S3的可编码规则集。第四阶段(S4方案生成)可通过"问题pattern → 解决方案模板"的知识图谱覆盖~65-75%的常见优化点，剩余25-35%需要创造性推理。</p>
+</div>
+
+<div class="box blue">
+<h4>结论 3: 四类高频pattern可建立优化成本模型</h4>
+<p>融合决策(shape-aware成本模型)、AI_CPU回退消除(静态变换表)、循环不变量外提(AST+profiling自动检测)、同步/传输消除(同步图+暴露时间)、框架层清理(gc/inference_mode/NPUGraph模板)五类pattern覆盖了~75%的accepted优化点，且具备可量化的收益预测模型。精度降级虽然收益巨大(AlphaFold单项+170s)，但可行性判断目前不可自动化。</p>
+</div>
+
+<h3>7.2 形式化推理的可行路径建议</h3>
+
+<table>
+<tr><th>阶段</th><th>建议路径</th><th>预期收益</th><th>实施难度</th></tr>
+<tr>
+  <td><strong>S1 瓶颈定性</strong></td>
+  <td>编码为确定性规则引擎(Free%阈值+L0/L1交叉验证)</td>
+  <td>完全自动化瓶颈类型判定</td>
+  <td><span class="badge green">低</span></td>
+</tr>
+<tr>
+  <td><strong>S2 信号桥接</strong></td>
+  <td>源码AST提取循环结构 + profiling计数除法验证 + 形状指纹库</td>
+  <td>自动化算子→源码行的闭合映射</td>
+  <td><span class="badge orange">中</span></td>
+</tr>
+<tr>
+  <td><strong>AI_CPU回退检测</strong></td>
+  <td>core_type字段扫描 + 已知回退模式(complex64/isin/flip/非连续)的变换表</td>
+  <td>最高杠杆优化点的自动识别与建议</td>
+  <td><span class="badge green">低</span></td>
+</tr>
+<tr>
+  <td><strong>循环不变量检测</strong></td>
+  <td>前向路径AST分析(循环不变性) + profiling验证(每步重复)</td>
+  <td>高频低风险优化点的自动发现</td>
+  <td><span class="badge orange">中</span></td>
+</tr>
+<tr>
+  <td><strong>融合决策</strong></td>
+  <td>shape分桶校准η + per-op收益查找表 + 修正项(c, a, w)的经验值</td>
+  <td>融合方案的收益预判(减少rejected实验)</td>
+  <td><span class="badge orange">中</span></td>
+</tr>
+<tr>
+  <td><strong>知识图谱</strong></td>
+  <td>积累ProblemPattern→SolutionTemplate映射，从14个案例启动冷启</td>
+  <td>方案生成的结构化检索与推荐</td>
+  <td><span class="badge red">高</span>(持续积累)</td>
+</tr>
+</table>
+
+<h3>7.3 对现有优化流程的改进建议</h3>
+
+<ol>
+<li><strong>前置AI_CPU扫描:</strong> 在任何优化开始前，自动扫描profiling的core_type字段，识别AI_CPU回退。这是杠杆最高且检测最简单的优化点，但在当前流程中有时到Round 2-3才被定位。</li>
+<li><strong>建立环境能力矩阵:</strong> 在Round 1之前一次性探测torch.compile、GE后端、triton、各融合算子的可用性，避免14个模型中重复尝试同类环境死路。</li>
+<li><strong>融合方案的shape预筛:</strong> 对融合候选，在提交实验前用shape-aware成本模型预判，过滤掉小shape/接口不匹配的候选，减少~15个rejected融合实验。</li>
+<li><strong>精度降级的分层策略:</strong> 不要全模型一刀切fp16/bf16，而是按模块(encoder/decoder/attention/MLP/aggregation)逐层探测激活值范围，确定安全降级的子集。</li>
+</ol>
+
+<hr>
+
+<h2>附录</h2>
+
+<h3>A. 数据来源</h3>
+<table>
+<tr><th>目录</th><th>模型数</th><th>模型清单</th></tr>
+<tr><td><code>analysis_evidence_db_20261110/</code></td><td>4</td><td>DeepSeek-R1-1.5B, Distil-Whisper, Mistral-7B, CLIP-ViT-B/32</td></tr>
+<tr><td><code>bh_four_models/</code></td><td>5</td><td>LeRobot(SmolVLA), SE3-Transformer, PP-OCRv5, AlphaFold3, YOLO11-L</td></tr>
+<tr><td><code>four_models_analysis_evidence-cjy/</code></td><td>5</td><td>WeatherNext, MACE-MP, SAM3 Video, Qwen2.5-Omni-7B, SAM3 Image</td></tr>
+</table>
+
+<h3>B. 术语表</h3>
+<table>
+<tr><th>术语</th><th>含义</th></tr>
+<tr><td>L0</td><td>无profiler barrier的轻量级性能采集(step_trace)，反映真实性能</td></tr>
+<tr><td>L1</td><td>有barrier注入的详细profiler采集(op_statistic/kernel_details等)，提供算子级细节但引入测量失真</td></tr>
+<tr><td>Line A</td><td>源码结构分析线——通过阅读源码提取架构事实和疑点</td></tr>
+<tr><td>Line B</td><td>Profiling性能分析线——通过L0/L1数据提取性能信号</td></tr>
+<tr><td>AI_CPU</td><td>Ascend NPU的通用控制核心，执行效率远低于AI Core/AIV</td></tr>
+<tr><td>Free%</td><td>L0 step_trace中设备空闲时间占比，用于判定Host-Bound vs Device-Bound</td></tr>
+<tr><td>反事实收益上限</td><td>假设某浪费类别被完全消除后的理论最大收益</td></tr>
+<tr><td>候选闭合</td><td>profiling信号与源码行为的双向验证通过，可直接生成优化方案</td></tr>
+</table>
+
+</div>
+<div class="footer">
+  <p>本报告由 Kerminal 生成 | NPU 模型优化案例深度分析报告</p>
+</div>
+</body>
+</html>

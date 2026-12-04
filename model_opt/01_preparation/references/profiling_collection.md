@@ -19,14 +19,12 @@
 
 **覆盖范围一致**：三者的"被测代码段"必须完全相同。例如若 wall-clock 框了 `input.to(device) + model(input)`，则 L0/L1 的 `with profiler.profile(...)` 块内也必须是 `input.to(device) + model(input)`。
 
-> wall-clock 不使用 profiler，是唯一不受 profiler 开销影响的测量。L0 虽然最轻量但仍引入少量开销（L0 Free 会高估真实 host 开销）。L1 的 barrier 注入严重扭曲 host 时间（高估可达数十倍），但算子级数据（op_statistic、kernel_details 等）仍然有效。
-
 ## 采集规则
 
 1. **环境变量**：必须在 `import torch_npu` 前设置 `TASK_QUEUE_ENABLE=2`（异步流水）和 `CPU_AFFINITY_CONF=1`（CPU 绑核）；完整性能环境变量清单（LD_PRELOAD、内存池策略、多卡 HCCL 等）见 [00 环境参考](../../00_adaptation/references/environment_reference.md)
 2. **输出路径**：`<workspace>/profiling/<YYYYMMDD_HHMMSS>/`，禁止 `/tmp` 或无时间戳路径；每次更新 `profiling/latest` 软链接
 3. **禁止 `export_chrome_trace`**：只产出 trace.json，不产出 `step_trace_time.csv`，无法做 L0/L1 交叉验证和下界分析。必须用 `tensorboard_trace_handler`
-4. **采集与业务分离**：业务推理逻辑封装为函数（如 `run_inference(model, input_data)`），采集脚本只包围这个函数。优化改函数内部，采集脚本不改
+4. **采集与业务分离**：业务推理逻辑封装为函数（ `run_inference(model, input_data)`），采集脚本只包围这个函数。优化改函数内部，采集脚本不改
 5. **warmup**：推理场景采集前手动预热 3 次（触发编译/缓存），不使用 schedule；训练场景用 `schedule(skip_first=20)` 替代
 6. **输入数据**：L1 采集使用 Phase 1 选定的 1 条生产主流 regime 代表样本（见 [SKILL.md](../SKILL.md) 第一节）；wall-clock 和 L0 在性能数据（全部 regime 代表）上采集，同一条输入重复 ≥20 次取中位数。下方模板中的 `input_data` 对应当前测量的输入
 

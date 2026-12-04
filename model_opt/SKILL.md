@@ -126,7 +126,7 @@ Phase 5  工程化提交（git commit + evidence_db 记录）
 
 **Phase 2 瓶颈分析**：新轮次强制重置——每轮重新采集 L1、重新分析，禁止沿用上轮结论（性能 profile 已变）。开局做下界分析路由重心（Free 侧 / Computing 侧），双线并行分析（Line A 源码线 + Line B profiling 线，各 spawn 一个 subagent）→ 合并产出 `candidates.md` 问题点清单。详见 [02_bottleneck_analysis/SKILL.md](02_bottleneck_analysis/SKILL.md)。
 
-**Phase 3 优化实施**：两步走——**方案设计**：对照 candidates.md 的每个问题点，用四维度（去重、复用、掩盖、替换）框架设计具体方案（无方案的须解释原因），落盘 `analysis/round_{N}/solutions.md`，经 **★A 用户确认**；**逐条实施**确认的方案（实施位置路由与 spawn 注入三要素见 03「逐条实施」），每条改动后做 Level 1 快速精度验证，实施中放弃须满足 03 的「Level 分级：探索深度与放弃标准」。全部方案处理完毕即进入 Phase 4。
+**Phase 3 优化实施**：两步走——**方案设计**：对照 candidates.md 的每个问题点，用四维度（去重、复用、掩盖、替换）框架设计具体方案（无方案的须解释原因），落盘 `analysis/round_{N}/solutions.md`，经 **★A 用户确认**；**逐条实施**确认的方案（实施位置路由与 spawn 注入三要素见 03「逐条实施」），每条改动后做 Level 1 快速精度验证，实施中放弃须满足 03 的「Level 分级：探索深度与放弃标准」。**所有优化方案必须最后落实到run_inference.py中，确保这个推理入口函数中调用的模型是优化后的模型，并确保后续profiling采集是对应优化后的模型的**，全部方案处理完毕即进入 Phase 4。
 
 **Phase 4 精度验证 + Profiling 确认**：本批（本轮优化阶段）所有优化完成后，**必须依次完成**：
 1. 全量精度验证（方法论见 [04_accuracy_assurance](04_accuracy_assurance/SKILL.md)）—— 与原始 baseline 对比，确认精度无退化

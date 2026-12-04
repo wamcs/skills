@@ -80,18 +80,6 @@ print("torchair 版本:", torchair.__version__)
 > `TASK_QUEUE_ENABLE=2` 不开启则每个 kernel 都要等 host 确认，profiling 中表现为 wait time 均匀分布在所有 kernel 上。
 > `LD_PRELOAD` 优先用 `libtcmalloc.so`，若系统未安装可用 CANN 自带的 `libjemalloc.so`（路径如 `~/Ascend_local/cann-8.5.0/aarch64-linux/lib64/libjemalloc.so`）。
 
-### Python 级设置
-
-在 `import torch_npu` 后、模型加载前设置：
-
-```python
-import torch_npu
-torch.npu.set_compile_mode(jit_compile=False)           # 关闭 JIT 编译，保证确定性
-torch_npu.npu.config.allow_internal_format = False       # 关闭内部格式转换，避免隐式 Transpose
-```
-
-> `allow_internal_format=True` 可减少 Transpose 开销但可能引入微小精度差异。推理优化阶段可尝试开启并验证精度。
-> `jit_compile=True` 可启用 NPU JIT 编译但可能触发 tiling error，需实测验证。
 
 ## 4. 版本配套确认方法
 
@@ -136,8 +124,3 @@ print(torch.npu.is_available())  # 输出 False
 ```
 **解决**：检查 `npu-smi info` 是否正常，确认 `ASCEND_RT_VISIBLE_DEVICES` 已设置，确认 `set_env.sh` 已执行。
 
-### 算子不支持 (OpNotSupported)
-```
-RuntimeError: Op [XxxOp] is not supported on NPU
-```
-**解决**：查订当前 CANN 版本的算子支持列表，优先升级 CANN。若无法升级，需手动替换算子实现（进入 Phase 3 优化阶段）。
